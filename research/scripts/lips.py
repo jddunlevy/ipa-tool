@@ -145,3 +145,28 @@ def formants(audio: np.ndarray, sr: int, max_formant: float = 5500.0
         vals = [v for v in vals if v is not None and not math.isnan(v)]
         out[f"F{n}"] = float(np.median(vals)) if vals else float("nan")
     return out
+
+
+def voicing(audio: np.ndarray, sr: int, floor: float = 75.0,
+            ceiling: float = 600.0) -> dict[str, float]:
+    """Is this window periodic? Praat pitch, over the whole window.
+
+    Energy cannot answer this: white noise at peak 1.17 measures louder than
+    any vowel in the corpus. A pitch track can - on 400 ms windows a
+    synthesised vowel returns a voiced fraction of 1.00 while white noise,
+    quiet hiss and digital silence all return 0.00, with nothing in between.
+
+    Praat's default 75-600 Hz band, unchanged: this only has to say whether a
+    vowel is being held, and narrowing it would buy about a millisecond at the
+    cost of dropping a high voice into silence.
+    """
+    import parselmouth
+
+    snd = parselmouth.Sound(audio.astype(np.float64), sampling_frequency=sr)
+    track = snd.to_pitch(pitch_floor=floor, pitch_ceiling=ceiling)
+    frames = track.selected_array["frequency"]
+    voiced = [float(v) for v in frames if v > 0]
+    return {
+        "voicedFraction": len(voiced) / len(frames) if len(frames) else 0.0,
+        "f0": float(np.median(voiced)) if voiced else float("nan"),
+    }

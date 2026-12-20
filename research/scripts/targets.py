@@ -164,6 +164,20 @@ def targets_for(row: str) -> dict[str, tuple[float, float]]:
     return {v: full[v] for v in NINE}
 
 
+def nearest_at(height: float, frontness: float, row: str) -> tuple[str, float]:
+    """Which of the nine a point *already in normalised space* is closest to.
+
+    Split out because the live channel names its vowel from the aura centre -
+    a median of several estimates - rather than from one window's formants,
+    and the alternative was a second copy of this distance.
+    """
+    scored = [
+        (v, ((height - th) ** 2 + (frontness - tfr) ** 2) ** 0.5)
+        for v, (th, tfr) in targets_for(row).items()
+    ]
+    return min(scored, key=lambda pair: pair[1])
+
+
 def nearest(f1: float, f2: float, corners: Corners, row: str
             ) -> tuple[str, float]:
     """Which of the nine this measurement is closest to, and how far off.
@@ -172,9 +186,4 @@ def nearest(f1: float, f2: float, corners: Corners, row: str
     normalisation height and frontness are each 0..1 fractions of the speaker's
     own range, so they are already commensurate.
     """
-    h, fr = normalise(f1, f2, corners)
-    scored = [
-        (v, ((h - th) ** 2 + (fr - tfr) ** 2) ** 0.5)
-        for v, (th, tfr) in targets_for(row).items()
-    ]
-    return min(scored, key=lambda pair: pair[1])
+    return nearest_at(*normalise(f1, f2, corners), row)

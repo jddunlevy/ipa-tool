@@ -55,6 +55,14 @@ point and must hold:
   decoding video otherwise, so both capture paths produce comparable rows and
   the notebook needs no changes.
 
+The learner instrument adds one more channel, `/ws/tune`: the browser sends
+landmark frames as JSON and 400 ms PCM windows as binary (`<uint32 t_ms>` then
+float32), and the server answers each audio frame with a placement. The same
+split holds — the browser captures and renders, `tune.py` decides what the
+numbers mean, and `lips.py`/`quality.py`/`targets.py` remain the only
+implementations of geometry, plausibility and placement. `test_tune_server.py`
+drives the whole socket in-process with no browser and no port.
+
 Frontend conventions: vanilla TypeScript, no framework, one file per tab, each
 tab returns a teardown that releases camera and microphone.
 
@@ -143,6 +151,11 @@ These cost real debugging time; do not rediscover them.
   signal with fewer formants than the LPC order expects) inserts a spurious
   formant, so the real F2 is reported as F3. 5500 Hz suits a higher voice,
   5000 Hz a low one. `test_formants.py` guards this.
+  **Synthetic audio cannot stage it.** A five-formant synthesis gives the Burg
+  fit exactly the poles it expects, so male `/u/` and `/o/` measure correctly
+  at both 5000 and 5500 Hz — the trap only bites a real voice. Test the range
+  guard against out-of-range values directly; a test that claims to catch a
+  wrong ceiling on synthesised vowels passes vacuously.
 - **Calliope's reference `/ɛ/` is internally inconsistent.** Its male:female F1
   ratio is 1.44 (450 vs 650) where most vowels sit near 1.1–1.15 — `/e/` is
   elevated at 1.29 and `/u/` is exactly 1.00, so "every other vowel" overstates
@@ -155,6 +168,16 @@ These cost real debugging time; do not rediscover them.
   tell apart. Both rows are stored as published and `test_targets.py` exempts
   `/ɛ/` from the cross-row F1 check explicitly — do not "fix" the table, and do
   not widen the tolerance to make the exemption unnecessary.
+- **A route declared after `app.mount("/", StaticFiles(...))` never matches.**
+  The mount at the bottom of `server/app.py` is a catch-all and routes are
+  tried in declaration order, so an endpoint added below it 404s with no
+  warning. Add endpoints above the mount.
+- **A whisper can pass the voicing gate if its F2 is low.** Praat's pitch
+  track finds periodicity in noise whose energy sits low: synthetic whispered
+  `/i/` scores 0.00 and `/u/` 0.46, but whispered `/ɔ/` reaches 0.86 and is
+  accepted. The range guard cannot help — a whisper's formants are the real
+  ones — so a whispered open-back vowel gets placed. Lowering
+  `VOICED_FRACTION_MIN` would not fix it and would cost the honest rejections.
 
 ## Verifying changes
 
@@ -162,6 +185,8 @@ These cost real debugging time; do not rediscover them.
 python research\scripts\test_formants.py                       # no hardware
 python research\scripts\test_targets.py                        # no hardware
 python research\scripts\test_placement.py                      # no hardware
+python research\scripts\test_tune.py                           # no hardware
+python research\scripts\test_tune_server.py                    # no hardware
 python research\scripts\check_setup.py --frames 60 --no-show   # camera only
 python research\scripts\check_setup.py                         # full, interactive
 cd web; npm run build                                          # also typechecks

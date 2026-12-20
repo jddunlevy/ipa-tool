@@ -50,6 +50,7 @@ research/
   scripts/
     fetch_models.py      downloads the MediaPipe Face Landmarker bundle
     lips.py              shared: landmark indices, lip geometry, formants
+    tune.py              live channel: per-tick estimate, aura trail, session
     check_setup.py       smoke test - webcam + mic
     test_formants.py     validates formant extraction on synthetic vowels
     record_minimal_pairs.py   prompts, records, labels tokens
@@ -119,6 +120,8 @@ A pure-software check of the formant maths, no hardware needed:
 python research\scripts\test_formants.py    # formant extraction
 python research\scripts\test_targets.py     # vowel targets + normalisation
 python research\scripts\test_placement.py   # a measured vowel lands on the right target
+python research\scripts\test_tune.py        # the live channel's gate, guard and trail
+python research\scripts\test_tune_server.py # /api/calibration and /ws/tune, no browser
 ```
 
 ### Jupyter

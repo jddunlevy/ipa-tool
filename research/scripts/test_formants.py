@@ -14,11 +14,18 @@ from lips import formants
 
 SR = 16000
 
-def synth(fs, f0=120.0, dur=1.0, sr=SR):
+def synth(fs, f0=120.0, dur=1.0, sr=SR, voiced=True, seed=0):
     n = int(dur * sr)
-    src = np.zeros(n)
-    src[::int(sr / f0)] = 1.0
-    src = lfilter([1.0], [1.0, -0.97], src)           # glottal tilt
+    if voiced:
+        src = np.zeros(n)
+        src[::int(sr / f0)] = 1.0
+        src = lfilter([1.0], [1.0, -0.97], src)       # glottal tilt
+    else:
+        # A whisper: the same vocal tract, a noise source instead of a pulse
+        # train, and no glottal tilt because there is no glottal pulse. The
+        # formants still land where the filters put them, which is what makes
+        # this the one signal only the voicing gate can reject.
+        src = np.random.default_rng(seed).normal(0, 1.0, n)
     out = src
     for f, bw in zip(fs, (70, 90, 110, 140, 180)):    # realistic bandwidths
         r = np.exp(-np.pi * bw / sr)

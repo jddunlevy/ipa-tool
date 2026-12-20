@@ -17,14 +17,18 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import json
 import sys
 import time
 import webbrowser
 from pathlib import Path
 
+import struct
+
 import numpy as np
 import soundfile as sf
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import (FastAPI, File, Form, HTTPException, Query, UploadFile,
+                     WebSocket, WebSocketDisconnect)
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -36,8 +40,11 @@ from lips import (BLENDSHAPES_OF_INTEREST, MODEL_PATH,  # noqa: E402
 from quality import assess  # noqa: E402
 from record_minimal_pairs import ASCII, SETS  # noqa: E402
 from speakers import (CEILING_RANGE, DEFAULT_CEILING,  # noqa: E402
-                      ceiling_for, load as load_speakers, set_ceiling,
-                      session_speaker)
+                      calibration_for, ceiling_for, load as load_speakers,
+                      session_speaker, set_calibration, set_ceiling)
+from targets import (CORNER_VOWELS, corners_of,  # noqa: E402
+                     pick_reference, targets_for)
+from tune import HOP_S, WINDOW_S, TuneSession  # noqa: E402
 
 RECORDINGS = ROOT / "recordings"
 FEATURES = ROOT / "features"
@@ -322,6 +329,66 @@ def api_set_speaker(speaker: str = Form(...), max_formant: float = Form(...)):
     return {"speaker": speaker, "maxFormant": hz}
 
 
+@app.get("/api/calibration")
+def api_calibration(speaker: str):
+    """Has this speaker calibrated, and where do their targets sit?
+
+    Answers in one call because the instrument cannot open without it: the
+    stored corners, the published row they pick, and the nine targets already
+    normalised - everything the chart needs to draw before a single tick
+    arrives.
+    """
+    measured = calibration_for(speaker)
+    if not measured:
+        return {"speaker": speaker, "calibrated": False,
+                "vowels": list(CORNER_VOWELS),
+                "maxFormant": ceiling_for(speaker)}
+    box = corners_of(measured)
+    row = pick_reference(box)
+    return {
+        "speaker": speaker,
+        "calibrated": True,
+        "row": row,
+        "maxFormant": ceiling_for(speaker),
+        "measured": {v: [f1, f2] for v, (f1, f2) in measured.items()},
+        "corners": {"f1Lo": box.f1_lo, "f1Hi": box.f1_hi,
+                    "f2Lo": box.f2_lo, "f2Hi": box.f2_hi},
+        "targets": {v: {"height": round(h, 4), "frontness": round(fr, 4)}
+                    for v, (h, fr) in targets_for(row).items()},
+    }
+
+
+@app.post("/api/calibration")
+def api_set_calibration(speaker: str = Form(...), measured: str = Form(...)):
+    """Store the three corner measurements the calibration screen collected.
+
+    The browser measures each corner through /api/formants - the same Praat
+    path as everything else - and posts the three (F1, F2) pairs here. No
+    second measurement endpoint, so there is no second definition of what a
+    calibration vowel's formants are.
+    """
+    try:
+        pairs = {str(k): (float(v[0]), float(v[1]))
+                 for k, v in json.loads(measured).items()}
+    except (json.JSONDecodeError, AttributeError, TypeError, ValueError,
+            KeyError, IndexError) as err:
+        raise HTTPException(
+            400, f"measured must be JSON of {{vowel: [F1, F2]}}: {err}") from err
+
+    # set_calibration owns every rule about what a usable vowel space is -
+    # all three corners, positive formants, a box normalise() will accept -
+    # so its ValueErrors become the 400s rather than being re-checked here.
+    try:
+        stored = set_calibration(speaker, pairs)
+    except ValueError as err:
+        raise HTTPException(400, str(err)) from err
+
+    box = corners_of({v: (pair[0], pair[1]) for v, pair in stored.items()})
+    return {"speaker": speaker, "stored": stored,
+            "row": pick_reference(box),
+            "maxFormant": ceiling_for(speaker)}
+
+
 @app.get("/api/features")
 def api_features():
     """Every extracted feature row, as records, for the Separation tab."""
@@ -355,6 +422,145 @@ def api_features():
         row.update(verdict)
 
     return JSONResponse({"files": [c.name for c in csvs], "rows": rows})
+
+
+# --- the live tuner channel ---------------------------------------------------
+
+# Audio arrives as binary because JSON cannot afford it: a 400 ms window at
+# 48 kHz is 19200 floats, roughly 230 KB of JSON per tick against 77 KB of
+# float32, eight times a second, for no gain. The 4-byte header is the
+# client's monotonic timestamp in milliseconds - uint32 gives a 49-day
+# session, and 4 bytes keeps the float32 array that follows 4-byte aligned so
+# the browser can build it with `new Float32Array(buf, 4)`.
+AUDIO_HEADER = "<I"
+SAMPLE_RATE_RANGE = (8_000, 96_000)
+
+
+@app.websocket("/ws/tune")
+async def ws_tune(sock: WebSocket, speaker: str = Query(...)):
+    """The live channel: lip frames and audio windows in, placements out.
+
+    Protocol, all timestamps milliseconds on one monotonic clock per
+    connection that must never restart:
+
+      client -> server, text    {"type": "hello", "sampleRate": 48000}
+      server -> client, text    {"type": "ready", "row": ..., "targets": {...},
+                                 "windowS": 0.4, "hopS": 0.125,
+                                 "requiredIndices": [...]}
+      client -> server, text    {"type": "face", "t": ms, "w": px, "h": px,
+                                 "points": {"61": [x, y], ...},
+                                 "blendshapes": {"mouthPucker": 0.4, ...}}
+      client -> server, binary  <uint32 t_ms><float32 PCM ...>
+      server -> client, text    {"type": "tick", ...}   per audio frame
+
+    Ticks are sent on audio frames only. Face frames arrive at ~15 Hz against
+    audio's ~8 Hz, and the chart cannot update faster than the acoustic
+    estimate anyway, so the lip trail is folded into the next tick instead of
+    doubling the message rate.
+
+    A reconnect gets a fresh session and therefore a fresh clock baseline,
+    which is correct: the browser keeps its FaceLandmarker and its clock
+    across a dropped socket, so a continuing timestamp is accepted while a
+    client that restarted its clock is rejected - exactly the right way round.
+
+    Declared above the StaticFiles mount at the bottom of this file: routes
+    match in declaration order, so a route added below the catch-all mount
+    never sees a request.
+    """
+    await sock.accept()
+
+    measured = calibration_for(speaker)
+    if not measured:
+        # The instrument refuses to open rather than placing targets in a box
+        # it does not have. 1008 is "policy violation", the closest standard
+        # code to "you skipped a required step".
+        await sock.send_json({"type": "error", "code": "not-calibrated",
+                              "message": f"{speaker} has not calibrated"})
+        await sock.close(code=1008)
+        return
+
+    session: TuneSession | None = None
+    try:
+        while True:
+            msg = await sock.receive()
+            if msg["type"] == "websocket.disconnect":
+                break
+
+            if (payload := msg.get("bytes")) is not None:
+                if session is None:
+                    await sock.send_json({"type": "error", "code": "no-hello",
+                                          "message": "send hello before audio"})
+                    continue
+                head = struct.calcsize(AUDIO_HEADER)
+                if len(payload) <= head:
+                    await sock.send_json({"type": "error", "code": "short-frame"})
+                    continue
+                (t_ms,) = struct.unpack_from(AUDIO_HEADER, payload)
+                samples = np.frombuffer(payload, dtype="<f4", offset=head)
+                tick = session.push_audio(samples, int(t_ms))
+                if tick is None:
+                    # Surfaced rather than dropped: a client whose clock
+                    # restarts between utterances is the bug this guards, and
+                    # a silent drop would look like a dead socket.
+                    await sock.send_json({"type": "stale", "t": int(t_ms),
+                                          "lastT": session.last_audio_ms})
+                else:
+                    await sock.send_json(tick)
+                continue
+
+            text = msg.get("text")
+            if text is None:
+                continue
+            try:
+                frame = json.loads(text)
+            except json.JSONDecodeError:
+                await sock.send_json({"type": "error", "code": "bad-json"})
+                continue
+
+            kind = frame.get("type")
+            if kind == "hello":
+                sr = int(frame.get("sampleRate") or 0)
+                lo, hi = SAMPLE_RATE_RANGE
+                if not (lo <= sr <= hi):
+                    await sock.send_json({
+                        "type": "error", "code": "bad-sample-rate",
+                        "message": f"sampleRate must be {lo}-{hi}, got {sr}"})
+                    continue
+                # The browser's AudioContext rate is whatever the device gives,
+                # usually 48 kHz; Praat takes any rate and the plausibility
+                # ranges are rate-independent, so accept it rather than making
+                # the client resample.
+                session = TuneSession(speaker, measured, ceiling_for(speaker), sr)
+                await sock.send_json({
+                    "type": "ready", "speaker": speaker, "row": session.row,
+                    "sampleRate": sr, "maxFormant": session.max_formant,
+                    "windowS": WINDOW_S, "hopS": HOP_S,
+                    "requiredIndices": REQUIRED_INDICES,
+                    "targets": {v: {"height": round(h, 4),
+                                    "frontness": round(fr, 4)}
+                                for v, (h, fr) in session.targets.items()},
+                })
+            elif kind == "face":
+                if session is None:
+                    await sock.send_json({"type": "error", "code": "no-hello"})
+                    continue
+                try:
+                    pts = {int(k): (float(v[0]), float(v[1]))
+                           for k, v in (frame.get("points") or {}).items()}
+                except (TypeError, ValueError, IndexError):
+                    await sock.send_json({"type": "error", "code": "bad-points"})
+                    continue
+                session.push_face(int(frame.get("t", 0)),
+                                  int(frame.get("w") or 0),
+                                  int(frame.get("h") or 0), pts,
+                                  frame.get("blendshapes") or {})
+            elif kind == "ping":
+                await sock.send_json({"type": "pong"})
+            else:
+                await sock.send_json({"type": "error", "code": "unknown-type",
+                                      "message": str(kind)})
+    except WebSocketDisconnect:
+        pass
 
 
 # --- static frontend ----------------------------------------------------------

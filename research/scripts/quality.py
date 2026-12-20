@@ -45,6 +45,13 @@ MAX_PUCKER_STD = 0.15
 # real session: honest takes reach 27%, the two broken ones 83% and 248%.
 MAX_MEDIAN_DEV = 0.40
 
+# Which flags condemn which channel. Module scope because the live tuner asks
+# the same question per tick and must not carry its own copy of the answer.
+AUDIO_BAD = frozenset({"silent", "no-formants", "formant-order",
+                       "F1-range", "F2-range", "F3-range",
+                       "F1-outlier", "F2-outlier", "F3-outlier"})
+FACE_BAD = frozenset({"no-face", "unsteady"})
+
 
 def _num(row, key: str) -> float | None:
     """CSV cells arrive as str, float, None or NaN. Normalise to float|None."""
@@ -137,13 +144,9 @@ def assess(rows) -> list[dict]:
     results = []
     for row, extra in zip(rows, cohort):
         flags = absolute_flags(row) + extra
-        audio_bad = {"silent", "no-formants", "formant-order",
-                     "F1-range", "F2-range", "F3-range",
-                     "F1-outlier", "F2-outlier", "F3-outlier"}
-        face_bad = {"no-face", "unsteady"}
         results.append({
             "flags": flags,
-            "audioOk": not (set(flags) & audio_bad),
-            "faceOk": not (set(flags) & face_bad),
+            "audioOk": not (set(flags) & AUDIO_BAD),
+            "faceOk": not (set(flags) & FACE_BAD),
         })
     return results
