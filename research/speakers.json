@@ -1,0 +1,8 @@
+{
+  "jaxon-test": {
+    "maxFormant": 5000.0
+  },
+  "jaxon2": {
+    "maxFormant": 5000.0
+  }
+}

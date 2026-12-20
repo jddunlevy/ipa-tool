@@ -1,0 +1,31 @@
+# --- python -----------------------------------------------------------------
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# --- data: never commit recordings (faces + voice = personal data, and large)
+research/recordings/*
+!research/recordings/.gitkeep
+
+# Extracted features ARE committed (small CSVs, reproducible analysis inputs),
+# so research/features/ is intentionally absent from this list.
+
+# --- models (downloaded on demand by scripts/fetch_models.py) ----------------
+research/models/*
+!research/models/.gitkeep
+
+# --- web ----------------------------------------------------------------------
+node_modules/
+dist/
+# MediaPipe wasm, vendored from node_modules by web/scripts/copy-wasm.mjs
+web/public/wasm/
+
+# --- os / editor -------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# --- superpowers brainstorming mockups ---------------------------------------
+.superpowers/

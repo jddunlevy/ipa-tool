@@ -1,0 +1,180 @@
+"""Published French vowel targets, and the maths that puts a voice on the chart.
+
+Where "correct" comes from. The acoustic half of the learner instrument needs an
+outside authority, because a model trained on a learner's own attempts can only
+report that they are consistent, not that they are right.
+
+Source: Gendrot, C. & Adda-Decker, M. (2005), "Impact of duration on F1/F2
+formant values of oral vowels", Interspeech 2005, Table 3 — itself citing
+Calliope (1989), "La parole et son traitement automatique", Masson.
+
+Table 3 and not that paper's Table 5. Table 3 is citation-form reference values;
+Table 5 is measured broadcast-news means, which the paper itself shows are
+centralised by target undershoot. Teaching a learner to hit Table 5 would be
+teaching them to under-articulate.
+
+Both the male and female rows are stored exactly as published, including a known
+inconsistency in /ɛ/ (see test_targets.py). A reference table quietly "corrected"
+by whoever typed it in is worse than one with a documented flaw; a speaker is
+matched to one row at runtime, so the rows never mix.
+
+What `corners_of` plus `normalise` implement is Gerstman (1968) range
+normalisation, restricted to the three corner vowels - a published technique,
+not an invention. Its known limitation: range normalisation assumes the
+mapping from one speaker's Hz to another's is linear, where the literature
+generally finds Lobanov z-scoring or Nearey log-mean preserves vowel identity
+better. It is still the right choice here: a 0..1 range maps directly onto the
+trapezoid the UI has to draw, and `check_cross_row` gives empirical support -
+every vowel but /ɛ/ agrees to within 0.143 in height and 0.077 in frontness
+across two very different published voices.
+"""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+# The nine vowels under study. /a/ is deliberately not among them - it is a
+# calibration corner only, needed to anchor the open end of the F1 range.
+NINE = ("i", "y", "u", "e", "ø", "o", "ɛ", "œ", "ɔ")
+
+# The three extremes of the vowel space. A speaker says these to calibrate.
+CORNER_VOWELS = ("i", "a", "u")
+
+# Each minimal set as (front unrounded, front rounded, back rounded) - the order
+# the premise's F2 ordering runs in.
+SETS = {
+    "high": ("i", "y", "u"),
+    "mid-closed": ("e", "ø", "o"),
+    "mid-open": ("ɛ", "œ", "ɔ"),
+}
+
+# (F1, F2) in Hz. Transcribed from Table 3, whose column order is
+# i y e ɛ a œ ø ɔ o u.
+REFERENCE: dict[str, dict[str, tuple[float, float]]] = {
+    "male": {
+        "i": (300.0, 2050.0),
+        "y": (300.0, 1800.0),
+        "e": (350.0, 1950.0),
+        "ɛ": (450.0, 1700.0),
+        "a": (650.0, 1300.0),
+        "œ": (500.0, 1450.0),
+        "ø": (400.0, 1450.0),
+        "ɔ": (550.0, 1050.0),
+        "o": (400.0, 900.0),
+        "u": (350.0, 850.0),
+    },
+    "female": {
+        "i": (350.0, 2400.0),
+        "y": (350.0, 2050.0),
+        "e": (450.0, 2300.0),
+        "ɛ": (650.0, 2000.0),
+        "a": (750.0, 1550.0),
+        "œ": (550.0, 1650.0),
+        "ø": (450.0, 1650.0),
+        "ɔ": (600.0, 1200.0),
+        "o": (450.0, 950.0),
+        "u": (350.0, 850.0),
+    },
+}
+
+
+class Corners(NamedTuple):
+    """The box a speaker's vowel space sits in, from their /i a u/.
+
+    Normalising into this box is what makes a deep voice and a high voice
+    comparable: the same vowel can differ by hundreds of Hz between speakers
+    while sitting at the same relative position in each of their spaces.
+    """
+
+    f1_lo: float
+    f1_hi: float
+    f2_lo: float
+    f2_hi: float
+
+
+def corners_of(table: dict[str, tuple[float, float]]) -> Corners:
+    """Extract the normalisation box from a {vowel: (F1, F2)} mapping.
+
+    f1_lo takes the *lower* of /i/ and /u/ rather than averaging them: both are
+    close vowels, and the closest one defines where the close end of this
+    speaker's range actually is.
+    """
+    missing = [v for v in CORNER_VOWELS if v not in table]
+    if missing:
+        raise ValueError(f"missing corner vowels: {missing}")
+    i, a, u = (table[v] for v in CORNER_VOWELS)
+    return Corners(f1_lo=min(i[0], u[0]), f1_hi=a[0], f2_lo=u[1], f2_hi=i[1])
+
+
+def normalise(f1: float, f2: float, corners: Corners) -> tuple[float, float]:
+    """One measured point -> (height, frontness), each roughly 0..1.
+
+    height    0 = as close as this speaker gets, 1 = as open as /a/
+    frontness 0 = as back as /u/,                1 = as front as /i/
+
+    Deliberately not clamped. A value outside 0..1 means the speaker went past
+    their own calibrated corner, which is real information - clamping would hide
+    a mis-set Praat ceiling or a bad calibration behind a plausible number.
+    """
+    f1_span = corners.f1_hi - corners.f1_lo
+    f2_span = corners.f2_hi - corners.f2_lo
+    if f1_span <= 0 or f2_span <= 0:
+        raise ValueError(f"degenerate vowel space: {corners}")
+    return ((f1 - corners.f1_lo) / f1_span,
+            (f2 - corners.f2_lo) / f2_span)
+
+
+def normalise_table(table: dict[str, tuple[float, float]]
+                    ) -> dict[str, tuple[float, float]]:
+    """Normalise a whole table by its own corners."""
+    corners = corners_of(table)
+    return {v: normalise(f1, f2, corners) for v, (f1, f2) in table.items()}
+
+
+def pick_reference(corners: Corners) -> str:
+    """Which published row best matches this speaker's measured corners.
+
+    Chosen by corner geometry rather than asked as a question, because the row
+    is an acoustic fact about a vocal tract and a learner has no way to know
+    which published column fits their voice. Mean relative error across the four
+    corner quantities - relative, so the wide F2 span does not dominate the
+    narrow F1 one, and symmetric (divided by the mean of the two values, not
+    just the reference), so neither row is favoured just for having larger
+    numbers. f2_lo is 850 in both published rows, so it contributes no
+    discrimination at all and dilutes the mean.
+    """
+    best, best_err = "male", float("inf")
+    for row, table in REFERENCE.items():
+        ref = corners_of(table)
+        err = sum(abs(a - b) / ((a + b) / 2) for a, b in zip(corners, ref)) / len(ref)
+        if err < best_err:
+            best, best_err = row, err
+    return best
+
+
+def targets_for(row: str) -> dict[str, tuple[float, float]]:
+    """Normalised target positions for the nine study vowels.
+
+    /a/ is normalised alongside them but dropped from the result: it anchors the
+    open end of the F1 range and is not something this tool coaches.
+    """
+    if row not in REFERENCE:
+        raise ValueError(f"unknown reference row {row!r}")
+    full = normalise_table(REFERENCE[row])
+    return {v: full[v] for v in NINE}
+
+
+def nearest(f1: float, f2: float, corners: Corners, row: str
+            ) -> tuple[str, float]:
+    """Which of the nine this measurement is closest to, and how far off.
+
+    Euclidean in normalised space, both axes weighted equally - after
+    normalisation height and frontness are each 0..1 fractions of the speaker's
+    own range, so they are already commensurate.
+    """
+    h, fr = normalise(f1, f2, corners)
+    scored = [
+        (v, ((h - th) ** 2 + (fr - tfr) ** 2) ** 0.5)
+        for v, (th, tfr) in targets_for(row).items()
+    ]
+    return min(scored, key=lambda pair: pair[1])

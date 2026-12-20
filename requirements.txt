@@ -1,0 +1,29 @@
+# Research environment for ipa-coach. Python 3.11 or 3.12.
+# Pins are loose (>=) on purpose: this is exploratory research code, not a
+# shipped app. Freeze with `pip freeze > requirements.lock.txt` once the
+# analysis stabilises.
+
+# --- vision -----------------------------------------------------------------
+mediapipe>=0.10.14        # Face Landmarker: 478 landmarks + 52 blendshapes
+opencv-python>=4.9        # webcam capture, video writing, on-screen overlay
+
+# --- audio ------------------------------------------------------------------
+praat-parselmouth>=0.4.3  # Praat's formant/pitch analysis (F1/F2 ground truth)
+librosa>=0.10.1           # framing, resampling, MFCC/spectral helpers
+sounddevice>=0.4.6        # low-latency mic capture (PortAudio)
+soundfile>=0.12.1         # WAV read/write
+
+# --- local web console --------------------------------------------------------
+fastapi>=0.115            # the research console's API (localhost only)
+uvicorn[standard]>=0.30   # ASGI server
+python-multipart>=0.0.9   # multipart uploads (the browser posts WAV + landmarks)
+
+# --- analysis ---------------------------------------------------------------
+numpy>=1.24,<2.3          # <2.3 keeps mediapipe + numba (via librosa) happy
+pandas>=2.1
+matplotlib>=3.8
+jupyter>=1.0
+
+# Deliberately NOT here yet: torch, transformers. Milestone 1 asks whether
+# hand-built lip + formant features separate the vowels at all. Add a model
+# only if they don't.

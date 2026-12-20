@@ -1,0 +1,278 @@
+/* ------------------------------------------------------------------ *
+ * Paper + monospace, after staranimation and ascii-editor.
+ *
+ * The rules that make it that and not something else:
+ *   - monospace for everything, including prose
+ *   - warm paper ground, never a cold grey
+ *   - square corners, everywhere, no exceptions
+ *   - 1px hairline rules at low alpha instead of borders and shadows
+ *   - one accent (rust), used sparingly and never decoratively
+ *   - section heads lowercase and letterspaced, not bold and large
+ *   - apparatus sits quiet until the pointer is near it
+ *
+ * Committed to light paper on purpose: both reference apps are paper, and a
+ * ground that flips to dark is a different design, not the same one at night.
+ * Everything is painted explicitly so the browser's dark mode can't bleed in.
+ * ------------------------------------------------------------------ */
+
+:root {
+  color-scheme: light;
+
+  --bg: #f5f1e8;          /* page */
+  --surface: #fffdf8;     /* panels, chart grounds */
+  --surface-2: #eeeadf;   /* table heads, wells */
+  --ink: #1a1a1a;
+  --muted: #666666;
+  --faint: #8e887c;
+  --rule: rgba(40, 36, 30, 0.18);
+  --rule-strong: rgba(40, 36, 30, 0.34);
+  --accent: #a8402f;
+  --accent-soft: rgba(168, 64, 47, 0.1);
+
+  /* Validated all-pairs on this surface: worst CVD dE 14.2, normal 20.6.
+     Slot 2 is the house rust. Shape and direct labels carry identity too. */
+  --series-1: #1f5c9e;
+  --series-2: #a8402f;
+  --series-3: #2a9d8f;
+
+  --good: #2f6e3f;
+  --bad: #a8402f;
+
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 12px/1.6 var(--mono);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Nothing in this UI is round. Catch-all so a stray element can't reintroduce
+   a radius that the rest of the page then has to live beside. */
+button, input, select, textarea, table, div, span, pre { border-radius: 0; }
+
+#app { display: grid; grid-template-columns: 210px 1fr; height: 100vh; }
+
+/* --- rail --------------------------------------------------------------- */
+.rail {
+  display: flex; flex-direction: column;
+  padding: 16px 0 14px;
+  background: var(--bg);
+  border-right: 1px solid var(--rule);
+  overflow-y: auto;
+}
+.brand { padding: 0 14px 16px; }
+.brand-mark {
+  display: block; white-space: pre;
+  font-size: 11px; line-height: 1.15; color: var(--faint);
+  user-select: none; margin-bottom: 9px;
+}
+.brand-text { display: block; color: var(--ink); }
+.brand-text small {
+  display: block; color: var(--faint);
+  text-transform: lowercase; letter-spacing: 0.06em; font-size: 11px;
+}
+
+#nav { display: flex; flex-direction: column; }
+.nav-btn {
+  display: flex; align-items: baseline; gap: 8px;
+  width: 100%; text-align: left;
+  padding: 7px 14px;
+  border: 0; border-left: 2px solid transparent;
+  background: none; color: var(--muted);
+  font: inherit; cursor: pointer;
+}
+.nav-btn:hover { background: rgba(40, 36, 30, 0.05); color: var(--ink); }
+.nav-btn[aria-current="true"] {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.nav-btn .idx { color: var(--faint); font-size: 11px; }
+.nav-btn[aria-current="true"] .idx { color: var(--accent); }
+.nav-btn .sub {
+  display: block; font-size: 11px; color: var(--faint);
+  text-transform: lowercase; letter-spacing: 0.04em;
+}
+
+.rail-foot { margin-top: auto; padding: 10px 14px 0; border-top: 1px solid var(--rule); }
+.status { display: flex; align-items: baseline; gap: 7px; font-size: 11px; color: var(--faint); }
+.status .dot::before { content: "■"; }   /* filled square, not a circle */
+.status.ok { color: var(--good); }
+.status.bad { color: var(--bad); }
+
+/* --- main ---------------------------------------------------------------- */
+main { overflow-y: auto; padding: 22px 26px 60px; }
+.page { max-width: 1060px; }
+.page > header { margin-bottom: 20px; }
+.page h1 {
+  font-size: 15px; font-weight: 700; margin: 0 0 6px;
+  text-transform: lowercase; letter-spacing: 0.08em;
+}
+.page h1::before { content: "── "; color: var(--faint); }
+.page h1 + p { margin: 0; color: var(--muted); max-width: 76ch; }
+
+h2 {
+  font-size: 11px; font-weight: 400; margin: 22px 0 8px;
+  text-transform: lowercase; letter-spacing: 0.1em; color: var(--faint);
+}
+h2 .muted { color: var(--rule-strong); }
+code { color: var(--ink); background: var(--surface-2); padding: 0 3px; }
+
+.card { background: var(--surface); border: 1px solid var(--rule); padding: 13px; }
+.row { display: flex; gap: 13px; flex-wrap: wrap; align-items: flex-start; }
+.row > .grow { flex: 1 1 320px; min-width: 0; }
+.toolbar { display: flex; gap: 7px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px; }
+
+/* Bracket buttons: the label is the control, the brackets say it is one. */
+button.btn {
+  font: inherit; padding: 4px 11px;
+  border: 1px solid var(--rule-strong); background: var(--surface);
+  color: var(--ink); cursor: pointer;
+}
+button.btn::before { content: "[ "; color: var(--faint); }
+button.btn::after { content: " ]"; color: var(--faint); }
+button.btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+button.btn:hover:not(:disabled)::before,
+button.btn:hover:not(:disabled)::after { color: var(--accent); }
+button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+button.btn.primary { background: var(--accent); border-color: var(--accent); color: #f7f1e6; }
+button.btn.primary::before, button.btn.primary::after { color: rgba(247, 241, 230, 0.55); }
+button.btn.primary:hover:not(:disabled) { background: #8f3426; border-color: #8f3426; color: #f7f1e6; }
+button.btn.danger { color: var(--accent); }
+
+input[type="text"], input[type="number"], select {
+  font: inherit; padding: 3px 6px;
+  border: 1px solid var(--rule-strong);
+  background: var(--surface); color: var(--ink);
+}
+input:focus-visible, select:focus-visible, button:focus-visible {
+  outline: 1px solid var(--accent); outline-offset: 1px;
+}
+input[type="checkbox"] { accent-color: var(--accent); }
+label.field {
+  display: flex; flex-direction: column; gap: 3px;
+  font-size: 11px; color: var(--faint);
+  text-transform: lowercase; letter-spacing: 0.05em;
+}
+
+/* --- video --------------------------------------------------------------- */
+.stage { position: relative; overflow: hidden; background: #241f1a;
+         border: 1px solid var(--rule); aspect-ratio: 4 / 3; }
+.stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.stage video { transform: scaleX(-1); }     /* mirror: easier to self-monitor */
+.stage .prompt {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  padding: 12px 14px 13px; text-align: center;
+  background: rgba(32, 29, 25, 0.76); color: #f2ece1;
+  pointer-events: none;
+}
+.stage .prompt .word { font-size: 26px; line-height: 1.2; letter-spacing: 0.02em; }
+.stage .prompt .ipa { font-size: 11px; letter-spacing: 0.06em; }
+.stage .prompt .hint { font-size: 11px; color: #c5bdaf; margin-top: 2px; }
+.stage .rec-dot {
+  position: absolute; top: 11px; right: 12px;
+  width: 9px; height: 9px; background: var(--accent);
+  animation: blink 1s steps(2, end) infinite;
+}
+@keyframes blink { 50% { opacity: 0.2; } }
+.stage .countdown {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 56px; color: #f2ece1;
+}
+
+/* --- meters -------------------------------------------------------------- */
+/* Bars drawn as track + fill rectangles, square ends, hairline outline - the
+   same vocabulary as the charts so a meter and a bar read as one system. */
+.meters { display: flex; flex-direction: column; gap: 5px; }
+.meter { display: grid; grid-template-columns: 112px 1fr 48px; gap: 9px; align-items: center; }
+.meter .name { font-size: 11px; color: var(--muted); }
+.meter .track { height: 9px; background: var(--surface-2); border: 1px solid var(--rule); }
+.meter .fill { height: 100%; background: var(--series-1); transition: width 70ms linear; }
+.meter .val { font-size: 11px; text-align: right; }
+
+/* --- tables -------------------------------------------------------------- */
+.table-wrap { overflow-x: auto; border: 1px solid var(--rule); background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 11.5px; }
+th, td { padding: 4px 9px; text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th {
+  background: var(--surface-2); color: var(--faint); font-weight: 400;
+  letter-spacing: 0.07em; font-size: 10.5px;
+  position: sticky; top: 0; border-bottom: 1px solid var(--rule);
+}
+/* Deliberately NOT lowercased: these are identifiers, not labels. F1 is a
+   formant and jawOpen is a MediaPipe blendshape - "f1" and "jawopen" are
+   different names. The lowercase treatment stays on section heads. */
+tbody tr + tr { border-top: 1px solid rgba(40, 36, 30, 0.08); }
+tbody tr:hover { background: var(--accent-soft); }
+.chip { padding: 0 5px; border: 1px solid; font-size: 10.5px; }
+
+/* --- log / notes ---------------------------------------------------------- */
+.log:empty::before { content: "· nothing logged yet"; color: var(--faint); }
+.log { font-size: 11.5px; max-height: 220px; overflow-y: auto;
+       display: flex; flex-direction: column-reverse; }
+.log div { color: var(--muted); white-space: pre-wrap; }
+.log div::before { content: "· "; color: var(--faint); }
+.log .ok { color: var(--good); }
+.log .err { color: var(--bad); }
+
+.note {
+  font-size: 11.5px; color: var(--muted);
+  border-left: 2px solid var(--rule-strong); padding: 7px 11px;
+  background: var(--surface-2);
+}
+.note.warn { border-left-color: var(--accent); }
+.note::before { content: "→  "; color: var(--faint); }
+
+.empty { color: var(--faint); padding: 28px 16px; text-align: center; }
+.empty::before { content: "────  "; color: var(--rule-strong); }
+.empty::after { content: "  ────"; color: var(--rule-strong); }
+
+.kpis { display: flex; gap: 0; flex-wrap: wrap; border: 1px solid var(--rule); background: var(--surface); }
+.kpi { padding: 8px 14px; flex: 1 1 auto; min-width: 88px; }
+.kpi + .kpi { border-left: 1px solid var(--rule); }
+.kpi .k { font-size: 10.5px; color: var(--faint); text-transform: lowercase; letter-spacing: 0.07em; }
+.kpi .v { font-size: 17px; }
+.kpi .v small { font-size: 11px; color: var(--faint); }
+
+/* --- charts --------------------------------------------------------------- */
+.chart { width: 100%; display: block; }
+.chart text { font-family: var(--mono); fill: var(--muted); }
+.chart .axis-line { stroke: var(--rule-strong); }
+.chart .grid { stroke: var(--rule); stroke-dasharray: 1 3; }
+.chart .mark { stroke: var(--surface); stroke-width: 1.5; }
+.chart .vlabel { font-weight: 700; font-size: 12px; }
+
+.legend {
+  display: flex; gap: 13px; flex-wrap: wrap;
+  font-size: 11px; color: var(--muted); margin-top: 5px;
+}
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { width: 9px; height: 9px; display: inline-block; }
+
+.tooltip {
+  position: fixed; pointer-events: none; z-index: 50; opacity: 0;
+  background: #241f1a; color: #f2ece1;
+  padding: 5px 8px; font-size: 11px; line-height: 1.5;
+  transition: opacity 80ms;
+}
+.tooltip .t-title { color: #fff; margin-bottom: 2px; }
+.tooltip dl { display: grid; grid-template-columns: auto auto; gap: 0 10px; margin: 0; }
+.tooltip dt { color: #a39b8d; }
+.tooltip dd { margin: 0; text-align: right; }
+
+/* --- IPA quadrilateral ---------------------------------------------------
+   Sizes are in the trapezoid's own 1000x700 user space, so they scale with
+   the chart rather than with the page. */
+.ipa-ax    { font: 400 17px var(--mono); fill: var(--faint); letter-spacing: .08em; }
+.ipa-glyph { font: 400 31px var(--mono); text-anchor: middle; dominant-baseline: central; }
+.ipa-num   { font: 400 16px var(--mono); }
+.ipa-rk    { font: 400 17px var(--mono); fill: var(--muted); }
+.ipa-rv    { font: 400 17px var(--mono); }
+.ipa-truth { font: 400 15px var(--mono); fill: var(--accent); }
