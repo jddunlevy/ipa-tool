@@ -565,6 +565,20 @@ async def ws_tune(sock: WebSocket, speaker: str = Query(...)):
 
 # --- static frontend ----------------------------------------------------------
 
+@app.get("/learn")
+def learn_page():
+    """The learner instrument's shell.
+
+    A plain route rather than relying on the static mount: the built file is
+    dist/learn.html, so the mount alone would only answer /learn.html and a
+    learner's bookmark would 404 on the tidier path.
+    """
+    page = DIST / "learn.html"
+    if not page.exists():
+        raise HTTPException(503, "frontend not built - run: cd web && npm run build")
+    return FileResponse(page, media_type="text/html")
+
+
 @app.get("/api/health")
 def health():
     return {"ok": True, "modelReady": MODEL_PATH.exists(),

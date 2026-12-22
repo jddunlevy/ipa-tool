@@ -100,6 +100,13 @@ button, input, select, textarea, table, div, span, pre { border-radius: 0; }
   text-transform: lowercase; letter-spacing: 0.04em;
 }
 
+/* /learn is a page, not a fifth tab: it keeps the nav-btn shape so the rail
+   stays one list, but a rule sets it off and an arrow replaces the index number
+   so it reads as leaving the console rather than switching panes. */
+.rail-sep { margin: 10px 14px; border-top: 1px solid var(--rule); }
+.rail-link { text-decoration: none; }
+.rail-link .idx { font-size: inherit; }
+
 .rail-foot { margin-top: auto; padding: 10px 14px 0; border-top: 1px solid var(--rule); }
 .status { display: flex; align-items: baseline; gap: 7px; font-size: 11px; color: var(--faint); }
 .status .dot::before { content: "■"; }   /* filled square, not a circle */
@@ -228,6 +235,9 @@ tbody tr:hover { background: var(--accent-soft); }
   background: var(--surface-2);
 }
 .note.warn { border-left-color: var(--accent); }
+/* An empty note is not a note: without this, a result slot waiting to be
+   filled renders as a bare arrow in a filled box. */
+.note:empty { display: none; }
 .note::before { content: "→  "; color: var(--faint); }
 
 .empty { color: var(--faint); padding: 28px 16px; text-align: center; }
@@ -276,3 +286,44 @@ tbody tr:hover { background: var(--accent-soft); }
 .ipa-rk    { font: 400 17px var(--mono); fill: var(--muted); }
 .ipa-rv    { font: 400 17px var(--mono); }
 .ipa-truth { font: 400 15px var(--mono); fill: var(--accent); }
+
+/* ------------------------------------------------------------------ *
+ * Learner shell. Shares every token with the console; the difference is
+ * that this one is a single column with no rail, because a learner has
+ * one thing to do at a time.
+ * ------------------------------------------------------------------ */
+
+#learn { display: flex; flex-direction: column; height: 100vh; }
+
+.learn-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+#learn > main { overflow-y: auto; padding: 22px 20px; }
+
+/* The three corners, side by side. Each is its own small panel so a
+   half-finished calibration reads as "one of three done". */
+.corners { display: flex; flex-wrap: wrap; gap: 14px; }
+
+.corner {
+  flex: 1 1 200px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  padding: 14px;
+}
+
+.corner[data-done="true"] { border-color: var(--accent); }
+
+.corner .glyph { font-size: 28px; line-height: 1.2; }
+
+.corner .word { color: var(--muted); }
+
+/* Literal glyphs, not escapes: a trailing space inside a unicode escape is
+   eaten as the escape's terminator and the gap disappears. */
+.corner[data-done="true"] .glyph::after { content: " ■"; color: var(--accent); }

@@ -66,6 +66,12 @@ def check_rest(client: TestClient) -> bool:
          json.dumps({"i": [300, 2050], "a": [650, 1300], "u": [0, 850]})),
         ("degenerate box, /i/ F2 below /u/'s",
          json.dumps({"i": [300, 800], "a": [650, 1300], "u": [350, 850]})),
+        # What a test tone, or the same vowel said three times, actually
+        # measures as. The box is non-inverted and so divides, but a 1 Hz F1
+        # span sends an ordinary vowel to a normalised height of -122.
+        ("near-degenerate box, three corners 1 Hz apart",
+         json.dumps({"i": [525.5, 1887.3], "a": [522.5, 1881.5],
+                     "u": [522.4, 1881.1]})),
     ]
     for name, payload in bad_cases:
         r = client.post("/api/calibration",

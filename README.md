@@ -29,6 +29,12 @@ after that it just opens <http://127.0.0.1:8420>.
 | **Features** | `extract_features.py` — run extraction per session, browse the table |
 | **Separation** | the notebook's plots — vowel space, lip space, F-ratio ranking |
 
+Separately, <http://127.0.0.1:8420/learn> is the learner instrument — its own
+shell, sharing the capture code but none of the console's tabs. It currently
+holds the calibration screen: say `/i/`, `/a/`, `/u/` once each and it stores
+the corners of your vowel space, which every target is then placed inside. The
+tuner itself is not built yet.
+
 The browser handles the camera, the microphone and live landmarking; **Python
 still does every analysis**, so Praat remains the only formant implementation
 and `lips.py` the only lip-geometry implementation. Web-recorded takes land in

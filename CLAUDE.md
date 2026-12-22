@@ -63,6 +63,15 @@ numbers mean, and `lips.py`/`quality.py`/`targets.py` remain the only
 implementations of geometry, plausibility and placement. `test_tune_server.py`
 drives the whole socket in-process with no browser and no port.
 
+`/learn` is the learner instrument, a second Vite entry (`learn.html` →
+`src/learn/`) with its own shell. It shares `api.ts`, `audio.ts` and
+`style.css` with the console and imports nothing from `src/tabs/` — a learner
+never sees an F-ratio or a flagged token. It refuses to open until the speaker
+has a stored `/i a u/` calibration, which is what the calibration screen
+collects. What counts as a usable calibration is `set_calibration`'s business
+alone; the screen shows the server's refusal verbatim rather than forming a
+second opinion.
+
 Frontend conventions: vanilla TypeScript, no framework, one file per tab, each
 tab returns a teardown that releases camera and microphone.
 
@@ -156,6 +165,16 @@ These cost real debugging time; do not rediscover them.
   at both 5000 and 5500 Hz — the trap only bites a real voice. Test the range
   guard against out-of-range values directly; a test that claims to catch a
   wrong ceiling on synthesised vowels passes vacuously.
+- **The ceiling moves the rounded vowels and leaves the rest alone.** Measured
+  on 54 real tokens at both 5000 and 5500 Hz: the unrounded front vowels barely
+  budge (`/i/` -1 Hz on F2, `/e/` -4, `/ɛ/` -10) while the rounded ones shift
+  hard - `/u/` +225, `/œ/` +389, `/ø/` +110. F3 rises with the ceiling rather
+  than collapsing onto the old F2, so this is five Burg poles spread over a
+  wider band rather than a cleanly spurious formant; the size is what matters.
+  **A calibration and the tokens it normalises must come from the same
+  ceiling.** A 5500 box over 5000 data displaces `/œ/` further than the gap
+  between neighbouring vowels, which is an artifact that looks exactly like a
+  learner error.
 - **Calliope's reference `/ɛ/` is internally inconsistent.** Its male:female F1
   ratio is 1.44 (450 vs 650) where most vowels sit near 1.1–1.15 — `/e/` is
   elevated at 1.29 and `/u/` is exactly 1.00, so "every other vowel" overstates
@@ -190,6 +209,7 @@ python research\scripts\test_tune_server.py                    # no hardware
 python research\scripts\check_setup.py --frames 60 --no-show   # camera only
 python research\scripts\check_setup.py                         # full, interactive
 cd web; npm run build                                          # also typechecks
+chrome --headless=new --window-size=1500,1180 --screenshot=out.png http://127.0.0.1:8420/learn
 ```
 
 The console's API can be exercised without a browser by POSTing a WAV plus

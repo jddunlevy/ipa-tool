@@ -35,6 +35,25 @@ export interface SpeakerSettings {
   range: [number, number];
   speakers: Record<string, { maxFormant: number; saved: boolean }>;
 }
+/** What GET /api/calibration answers. `calibrated` false means the instrument
+ *  must route to the calibration screen rather than open. */
+export interface CalibrationState {
+  speaker: string;
+  calibrated: boolean;
+  maxFormant: number;
+  /** Present only when calibrated is false: which corners are wanted. */
+  vowels?: string[];
+  row?: "male" | "female";
+  measured?: Record<string, [number, number]>;
+  corners?: { f1Lo: number; f1Hi: number; f2Lo: number; f2Hi: number };
+  targets?: Record<string, { height: number; frontness: number }>;
+}
+export interface StoredCalibration {
+  speaker: string;
+  stored: Record<string, [number, number]>;
+  row: "male" | "female";
+  maxFormant: number;
+}
 export interface SessionInfo {
   name: string; speakers: string[]; tokens: number;
   vowels: string[]; source: string[]; extracted: boolean;
@@ -49,7 +68,22 @@ export type FeatureRow = Record<string, string | number | null | string[] | bool
 };
 
 async function json<T>(res: Response): Promise<T> {
-  if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) {
+    const body = (await res.text()).slice(0, 400);
+    // FastAPI wraps an HTTPException's message in {"detail": "..."}. Unwrap it
+    // so a caller can show the server's sentence rather than its envelope -
+    // the learner screens put these straight on screen. Unwrapping the
+    // transport is not the same as paraphrasing the judgement inside it.
+    let detail = "";
+    try {
+      const parsed: unknown = JSON.parse(body);
+      if (parsed && typeof parsed === "object" && "detail" in parsed
+          && typeof (parsed as { detail: unknown }).detail === "string") {
+        detail = (parsed as { detail: string }).detail;
+      }
+    } catch { /* not JSON; show what came back */ }
+    throw new Error(detail || `${res.status} ${body}`);
+  }
   return res.json() as Promise<T>;
 }
 
@@ -69,6 +103,21 @@ export const api = {
   },
 
   speakers: () => fetch("/api/speakers").then(json<SpeakerSettings>),
+
+  calibration: (speaker: string) =>
+    fetch(`/api/calibration?speaker=${encodeURIComponent(speaker)}`)
+      .then(json<CalibrationState>),
+
+  // The three corners are posted together because a partial calibration is
+  // worse than none: it still yields a box, just a wrong one. The server
+  // enforces that; this only has to not work around it.
+  setCalibration(speaker: string, measured: Record<string, [number, number]>) {
+    const fd = new FormData();
+    fd.append("speaker", speaker);
+    fd.append("measured", JSON.stringify(measured));
+    return fetch("/api/calibration", { method: "POST", body: fd })
+      .then(json<StoredCalibration>);
+  },
 
   setSpeaker(speaker: string, maxFormant: number) {
     const fd = new FormData();

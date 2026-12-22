@@ -25,6 +25,19 @@ DEFAULT_CEILING = 5500.0
 # Outside this band the fit stops being about vowel formants at all.
 CEILING_RANGE = (4000.0, 6500.0)
 
+# The narrowest (F1, F2) spans a calibration may claim, in Hz. A box only has
+# to be non-inverted to divide, but a near-degenerate one divides by almost
+# nothing: three corners measured 1 Hz apart in F1 - what recording the same
+# vowel three times, or a test tone, actually produces - sends an ordinary
+# 400 Hz vowel to a normalised height of -122 instead of roughly 0..1, and it
+# stays wrong for the life of the speaker.
+#
+# Set well below any real voice and well above a mistake. The published rows
+# span 350 and 400 Hz in F1 and 1200 and 1550 Hz in F2, so these floors are
+# about a quarter of the narrowest of them: a speaker cannot plausibly be that
+# compressed, and a misrecorded corner cannot plausibly be that wide.
+MIN_SPAN_HZ = (100.0, 300.0)
+
 
 def load() -> dict[str, dict]:
     if not SPEAKERS_PATH.exists():
@@ -92,8 +105,23 @@ def set_calibration(speaker: str, measured: dict[str, tuple[float, float]]
     # the signature of a ceiling fault reporting F2 as F3.
     from targets import corners_of
     corners = corners_of({v: tuple(entry[v]) for v in CORNER_VOWELS})
-    if corners.f1_hi <= corners.f1_lo or corners.f2_hi <= corners.f2_lo:
-        raise ValueError(f"calibration does not form a usable vowel space: {corners}")
+    # Phrased for a person, because this message now reaches a learner on the
+    # calibration screen rather than only a researcher reading a traceback.
+    if corners.f2_hi <= corners.f2_lo:
+        raise ValueError(
+            f"calibration does not form a usable vowel space: /i/'s F2 is "
+            f"{corners.f2_hi:.0f} Hz but /u/'s is {corners.f2_lo:.0f} Hz, and "
+            f"/i/ must be the more front of the two - were they recorded the "
+            f"other way round?")
+    f1_span = corners.f1_hi - corners.f1_lo
+    f2_span = corners.f2_hi - corners.f2_lo
+    min_f1, min_f2 = MIN_SPAN_HZ
+    if f1_span < min_f1 or f2_span < min_f2:
+        raise ValueError(
+            f"calibration does not form a usable vowel space: F1 spans "
+            f"{f1_span:.0f} Hz and F2 spans {f2_span:.0f} Hz, against minimums "
+            f"of {min_f1:.0f} and {min_f2:.0f} - are the three corners really "
+            f"different vowels?")
 
     data = load()
     # setdefault, not assignment: the Praat ceiling lives in the same entry and
