@@ -15,7 +15,7 @@ from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from targets import (Corners, CORNER_VOWELS, NINE, REFERENCE, SETS, corners_of,
+from targets import (Corners, CORNER_VOWELS, NINE, REFERENCE, SETS, VOWELS, corners_of,
                      nearest, normalise, normalise_table, pick_reference,
                      targets_for)
 
@@ -203,11 +203,16 @@ def check_nearest_identity() -> bool:
 
 
 def check_targets_cover_nine() -> bool:
-    """targets_for returns exactly the nine study vowels - /a/ is not a target."""
+    """targets_for returns all ten French oral vowels, /a/ included.
+
+    /a/ is both a calibration corner and a placement target. Dropping it would
+    leave nearest() with no name for the open region, so an over-open vowel
+    would be reported as something it is not.
+    """
     ok = True
     for row in ("male", "female"):
         keys = set(targets_for(row))
-        good = keys == set(NINE)
+        good = keys == set(VOWELS)
         ok &= good
         print(f"{row:8s} targets = {len(keys)} vowels  "
               f"{'OK' if good else f'WRONG: {sorted(keys)}'}")

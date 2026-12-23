@@ -9,6 +9,7 @@
     "dev": "vite",
     "prebuild": "node scripts/copy-wasm.mjs",
     "build": "tsc --noEmit && vite build",
+    "check": "tsc src/vowelspace.ts src/slicer.ts --outDir .check --module es2022 --target es2022 --moduleResolution bundler && node scripts/check-vowelspace.mjs && node scripts/check-slicer.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

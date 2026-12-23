@@ -100,6 +100,41 @@ button, input, select, textarea, table, div, span, pre { border-radius: 0; }
   text-transform: lowercase; letter-spacing: 0.04em;
 }
 
+/* --- tuner --------------------------------------------------------------- */
+.tuner-grid { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 18px; }
+@media (max-width: 900px) { .tuner-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.tuner-said { text-align: center; padding: 10px 0 2px; }
+.tuner-letter {
+  display: block; font-size: 64px; line-height: 1.1; color: var(--ink);
+}
+.tuner-letter.idle { color: var(--faint); }
+.tuner-gloss {
+  display: block; font-size: 11px; color: var(--faint);
+  text-transform: lowercase; letter-spacing: 0.06em;
+}
+
+/* The aura median. Rust is the one accent and this is the thing to look at. */
+.tuner-dot { fill: var(--accent); }
+.tuner-dot.idle { fill: var(--faint); }
+/* Raw windows behind it - opacity is set per node as the trail ages. */
+.tuner-speck { fill: var(--accent); }
+.tuner-target { fill: none; stroke: var(--rule); stroke-width: 1; }
+.tuner-target-label { font-size: 22px; fill: var(--muted); text-anchor: middle; }
+
+.meter { margin-bottom: 9px; }
+.meter-head {
+  display: flex; justify-content: space-between;
+  font-size: 11px; color: var(--faint);
+  text-transform: lowercase; letter-spacing: 0.04em;
+}
+.meter-track { height: 6px; background: var(--surface-2); border: 1px solid var(--rule); }
+.meter-fill { height: 100%; background: var(--accent); }
+/* A stale camera greys the meters rather than zeroing them: a zeroed meter
+   reads as a closed mouth, which is a claim the tool does not have. */
+.meter.stale .meter-fill { background: var(--faint); }
+.meter.stale .meter-head { color: var(--faint); opacity: 0.6; }
+
 /* /learn is a page, not a fifth tab: it keeps the nav-btn shape so the rail
    stays one list, but a rule sets it off and an arrow replaces the index number
    so it reads as leaving the console rather than switching panes. */

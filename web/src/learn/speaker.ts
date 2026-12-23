@@ -11,6 +11,15 @@
 const KEY = "ipa-coach.speaker";
 
 export function speakerName(): string {
+  // ?speaker=<name> wins over storage, and is then remembered. Two reasons it
+  // is worth having: a shared machine can bookmark one URL per person, and
+  // headless Chrome has no localStorage, so without it the learner screens
+  // cannot be screenshotted - which is how this project checks a chart is the
+  // right way up.
+  try {
+    const q = new URLSearchParams(location.search).get("speaker");
+    if (q) { rememberSpeaker(q); return q; }
+  } catch { /* fall through to storage */ }
   try {
     return localStorage.getItem(KEY) ?? "";
   } catch {

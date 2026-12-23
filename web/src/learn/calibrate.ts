@@ -1,9 +1,10 @@
 // Calibration: the learner says /i/, /a/, /u/ once each, and those three
 // points fix the extremes of their personal vowel space.
 //
-// /a/ is not one of the nine vowels this tool coaches. It is here because the
-// normalisation has no open anchor without it: F1's range needs a bottom, and
-// /a/ is the only open vowel. A calibration missing it is refused server-side.
+// /a/ is not one of the nine vowels this tool coaches, but it is on the charts
+// and nearest() can name it. It is collected here because the normalisation has
+// no open anchor without it: F1's range needs a bottom, and /a/ is the only open
+// vowel. A calibration missing it is refused server-side.
 //
 // Every number on this screen comes from Praat via /api/formants, and whether
 // the three form a usable space is decided by set_calibration server-side. The

@@ -8,6 +8,7 @@
 import "../style.css";
 import { api, type CalibrationState } from "../api";
 import { renderCalibrate } from "./calibrate";
+import { renderTuner } from "./tuner";
 import { speakerName } from "./speaker";
 
 export interface LearnContext {
@@ -16,6 +17,8 @@ export interface LearnContext {
   setStatus(text: string, kind?: "" | "ok" | "bad"): void;
   /** Re-read the server's calibration state and re-route. */
   refresh(): Promise<void>;
+  /** Send this speaker back to the calibration screen. */
+  recalibrate(): void;
 }
 export type Screen = (host: HTMLElement, ctx: LearnContext) => () => void;
 
@@ -61,58 +64,15 @@ async function route(): Promise<void> {
   }
 
   setStatus(`${speaker} · ${state.row} · ${state.maxFormant} Hz`, "ok");
-  teardown = renderReady(main, ctx);
+  teardown = renderTuner(main, ctx);
 }
 
 function makeContext(speaker: string, state: CalibrationState): LearnContext {
-  return { speaker, state, setStatus, refresh: route };
+  return {
+    speaker, state, setStatus, refresh: route,
+    recalibrate: () => { forceCalibrate = true; void route(); },
+  };
 }
-
-/** Placeholder until Phase 3b builds the instrument. Deliberately says so
- *  rather than pretending to be a tuner that does nothing. */
-const renderReady: Screen = (host, ctx) => {
-  const t = ctx.state.targets ?? {};
-  host.innerHTML = `
-    <div class="page">
-      <header><h1>ready</h1>
-        <p>${ctx.speaker} is calibrated against the <strong>${ctx.state.row}</strong>
-           reference row. The tuner itself lands in the next phase; until then this
-           screen shows the box it will place targets in.</p>
-      </header>
-      <div class="card">
-        <h2>your vowel space</h2>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>corner</th><th>F1</th><th>F2</th></tr></thead>
-            <tbody>${Object.entries(ctx.state.measured ?? {}).map(([v, pair]) =>
-              `<tr><td>/${v}/</td><td>${pair[0].toFixed(0)}</td>
-               <td>${pair[1].toFixed(0)}</td></tr>`).join("")}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <div class="card" style="margin-top:14px">
-        <h2>targets in that space</h2>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>vowel</th><th>height</th><th>frontness</th></tr></thead>
-            <tbody>${Object.entries(t).map(([v, p]) =>
-              `<tr><td>/${v}/</td><td>${p.height.toFixed(3)}</td>
-               <td>${p.frontness.toFixed(3)}</td></tr>`).join("")}
-            </tbody>
-          </table>
-        </div>
-        <div class="note">0 is as close or as back as you get; 1 is as open as
-          your /a/ or as front as your /i/.</div>
-      </div>
-      <div class="toolbar" style="margin-top:14px">
-        <button class="btn" id="recal">recalibrate</button>
-      </div>
-    </div>`;
-  host.querySelector<HTMLButtonElement>("#recal")!
-      .addEventListener("click", () => { forceCalibrate = true; void ctx.refresh(); });
-  return () => {};
-};
 
 async function boot() {
   try {

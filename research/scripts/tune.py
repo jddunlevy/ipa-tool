@@ -310,6 +310,13 @@ class TuneSession:
             "position": (None if a.height is None else
                          {"height": round(a.height, 4),
                           "frontness": round(a.frontness, 4)}),
+            # The aura centre is what the label is named from; this is the
+            # single window behind it, so the browser can draw the scatter
+            # without normalising F1/F2 itself - which would be a second
+            # implementation of normalise() in TypeScript.
+            "raw": (None if est.height is None else
+                    {"height": round(est.height, 4),
+                     "frontness": round(est.frontness, 4)}),
             "spread": {"radius": round(a.radius, 4), "n": a.n,
                        "iqrHeight": _round(a.iqr_height, 4),
                        "iqrFrontness": _round(a.iqr_frontness, 4)},
