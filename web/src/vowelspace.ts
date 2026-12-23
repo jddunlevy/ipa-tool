@@ -52,3 +52,51 @@ export function unplace(x: number, y: number): { height: number; frontness: numb
   const height = (y - Y_CLOSE) / (Y_OPEN - Y_CLOSE);
   return { height, frontness: (x - BACK_X) / (frontX(y) - BACK_X) };
 }
+
+/** The four height levels, at the y the drawn horizontals sit on.
+ *
+ * Deliberately unannotated: a `Record<string, number>` would erase the four
+ * literal keys, and under noUncheckedIndexedAccess every `LEVEL[row]` would
+ * then need a non-null assertion to say what the type already knows.
+ */
+export const LEVEL = {
+  close: 50, "close-mid": 250, "open-mid": 450, open: 650,
+};
+
+const NS = "http://www.w3.org/2000/svg";
+
+/** Row and column heads for the quadrilateral.
+ *
+ * Lives here rather than in either chart because both draw the same box and
+ * two copies would drift - the same reason the geometry is here. The caller
+ * appends them, so each chart keeps control of paint order.
+ *
+ * `gutter` is how far left of the front edge a row head sits. It differs per
+ * chart: ipachart has a cell in the way, the tuner does not.
+ *
+ * Lowercase on purpose. These are category names, matching the app's voice
+ * ("lips", "signal"); identifiers like F1 and jawOpen keep their case.
+ */
+export function axisLabels(gutter: number): SVGElement[] {
+  const out: SVGElement[] = [];
+  const text = (x: number, y: number, anchor: string, s: string) => {
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("x", String(x));
+    t.setAttribute("y", String(y));
+    t.setAttribute("text-anchor", anchor);
+    t.setAttribute("class", "ipa-ax");
+    t.textContent = s;
+    out.push(t);
+  };
+  // Column heads above the box, clear of the top row.
+  for (const [s, x] of [["front", 100], ["central", 500], ["back", 900]] as const) {
+    text(x, -46, "middle", s);
+  }
+  // Row heads track the slanting front edge rather than a fixed gutter.
+  // Cast because Object.entries has no overload for a literal-key-only type
+  // and falls back to [string, any][], which would lose y's number-ness.
+  for (const [name, y] of Object.entries(LEVEL) as [string, number][]) {
+    text(frontX(y) - gutter, y + 6, "end", name);
+  }
+  return out;
+}

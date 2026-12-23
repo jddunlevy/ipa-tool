@@ -31,7 +31,8 @@ sys.stdout.reconfigure(encoding="utf-8")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lips import formants
 from targets import (CORNER_VOWELS, Corners, NINE, REFERENCE, corners_of,
-                     nearest, normalise, pick_reference)
+                     nearest, normalise, pick_reference, reference_table,
+                     targets_for)
 from test_formants import SR, synth
 
 # Higher formants are fillers: Praat's Burg fit expects ~5 poles below the
@@ -83,15 +84,28 @@ MARGIN = {"male": 0.15, "female": 0.10}
 # one of these, the test must not fail on the improvement. Both exempt and
 # non-exempt vowels print what they actually did, so either direction of change
 # is visible in the output.
-CROSS_ROW_EXEMPT = {
-    ("male", "ɛ"): "Calliope's /ɛ/ is internally inconsistent - male:female F1 "
-                   "ratio 1.44 against 1.1-1.15 elsewhere (see CLAUDE.md)",
-    ("female", "ɛ"): "the same inconsistency, from the other side",
-    ("male", "u"): "the rows disagree on /u/'s height by 0.153: male f1_lo "
-                   "comes from /i/ (300) where male /u/ is 350, while the "
-                   "female row has both at 350, so the female /o/ target "
-                   "(height 0.250) is nearer than its /u/ (0.000)",
-}
+# Empty for now, but not from the affine map alone. Both /ɛ/ exemptions are
+# resolved by the CORRECTIONS entry together with the probe now being
+# synthesised from reference_table(row) rather than REFERENCE directly - under
+# the OLD two-range formula with that same corrected probe, /ɛ/ already
+# identifies correctly both ways (dist 0.034 each); the affine map only
+# tightens that to 0.001. Only ("male", "u") is genuinely resolved by the
+# affine map (old-range: 0.143/0.000 -> misplaced as o; affine: 0.000/0.000 ->
+# u). Left in place rather than deleted - the mechanism, not just today's
+# empty set, is the point.
+#
+# The empty set also overstates how much this test exercises. /i/, /a/ and
+# /u/ map onto their own targets exactly by construction under the affine
+# map, so those three rows print distance 0.000 and cannot fail - 2 of the 9
+# rows each direction are tautological, not evidence. /ɛ/'s match is
+# near-circular too: 520 Hz was chosen specifically to restore the
+# male:female F1 ratio (see CORRECTIONS above), so recovering a correct
+# identification there confirms the correction more than it tests the map.
+# That leaves six of nine rows, each direction, as the genuinely informative
+# result. The correction itself is independently justified elsewhere -
+# check_inside_own_triangle in test_targets.py - so the probe change is
+# sound; it just is not the clean sweep an empty exemption dict suggests.
+CROSS_ROW_EXEMPT = {}
 
 
 def check_axes(row: str, corners: Corners,
@@ -111,7 +125,7 @@ def check_axes(row: str, corners: Corners,
     margin = MARGIN[row]
     print(f"\n{'vowel':7s} {'height':>8s} {'frontness':>10s}  {'expected':16s} result")
     for v, (want_open, want_front) in QUADRANTS.items():
-        h, fr = normalise(*measured[v], corners)
+        h, fr = normalise(*measured[v], corners, row)
         placed = (h > 0.5) == want_open and (fr > 0.5) == want_front
         clear = abs(h - 0.5) >= margin and abs(fr - 0.5) >= margin
         ok &= placed and clear
@@ -129,11 +143,11 @@ def check_cross_row(measured: dict[str, dict[str, tuple[float, float]]],
     This is the arrangement the live channel runs in and the one every
     same-row assertion cancels by construction: pick_reference picks the
     nearer published row, and a learner's corners match it only approximately.
-    What it tests is whether Gerstman range normalisation's load-bearing
-    assumption - that one speaker's Hz map linearly onto another's - survives
-    two genuinely different published voices. It mostly does: 8 of 9 one way,
-    7 of 9 the other, with the failures explained in CROSS_ROW_EXEMPT rather
-    than hidden.
+    What it tests is whether the affine map's load-bearing assumption - that
+    one speaker's Hz map linearly onto another's - survives two genuinely
+    different published voices. It currently does: 9 of 9 both ways, with
+    CROSS_ROW_EXEMPT empty. See the comment on CROSS_ROW_EXEMPT below for what
+    that clean result does and does not establish.
     """
     ok = True
     for spoken, other in (("male", "female"), ("female", "male")):
@@ -141,7 +155,7 @@ def check_cross_row(measured: dict[str, dict[str, tuple[float, float]]],
         print(f"{'vowel':7s} {'probe h/fr':>15s} {'identified':>11s} "
               f"{'dist':>7s}  result")
         for v in NINE:
-            h, fr = normalise(*measured[spoken][v], corners[spoken])
+            h, fr = normalise(*measured[spoken][v], corners[spoken], other)
             got, dist = nearest(*measured[spoken][v], corners[spoken], other)
             exempt = (spoken, v) in CROSS_ROW_EXEMPT
             good = got == v
@@ -153,12 +167,48 @@ def check_cross_row(measured: dict[str, dict[str, tuple[float, float]]],
     return ok
 
 
+def check_corners_land_on_targets() -> bool:
+    """A speaker's own /i a u/ must land exactly on the /i/, /a/ and /u/ targets.
+
+    This is the invariant range normalisation violated. It scaled F1 and F2 as
+    two independent ranges, which pins /i/ and /u/ - both close vowels - and
+    pins /a/'s height, but leaves /a/'s FRONTNESS free. A real speaker's /a/
+    sat at frontness 0.172 against the female target's 0.452: a 0.280 drift
+    where neighbouring targets are 0.25 apart, so the open end of the chart
+    was displaced by more than a whole vowel.
+
+    The speaker here is deliberately not a published row - its triangle is a
+    different SHAPE, which is the case the two published rows cannot exercise
+    (their /a/ frontness agrees to 0.077).
+    """
+    speaker = {"i": (266.5, 2549.8), "a": (904.7, 1318.1), "u": (264.9, 1062.2)}
+    corners = corners_of(speaker)
+    ok = True
+    print(f"\n{'vowel':7s} {'mapped h/fr':>15s} {'target h/fr':>15s}  result")
+    for row in ("male", "female"):
+        targets = targets_for(row)
+        for v in CORNER_VOWELS:
+            got = normalise(*speaker[v], corners, row)
+            want = targets[v]
+            good = all(abs(g - w) < 1e-9 for g, w in zip(got, want))
+            ok &= good
+            print(f"{v:7s} {f'{got[0]:.3f}/{got[1]:.3f}':>15s} "
+                  f"{f'{want[0]:.3f}/{want[1]:.3f}':>15s}  "
+                  f"{'OK' if good else 'DRIFTED'}")
+    return ok
+
+
 def main() -> int:
     ok = True
     measured: dict[str, dict[str, tuple[float, float]]] = {}
     corners: dict[str, Corners] = {}
 
-    for row, table in REFERENCE.items():
+    for row in REFERENCE:
+        # The probe stands in for a real speaker, so it is synthesised from the
+        # corrected table: published female /ɛ/ (F1 650) is the known-bad
+        # datum, and synthesising from it would test that bad value rather
+        # than the normalisation.
+        table = reference_table(row)
         ceiling = CEILING[row]
         # Every vowel this file needs, measured once: the nine studied plus /a/,
         # which is a calibration corner rather than a target.
@@ -188,6 +238,7 @@ def main() -> int:
         ok &= check_axes(row, corners[row], measured[row])
 
     ok &= check_cross_row(measured, corners)
+    ok &= check_corners_land_on_targets()
 
     print("\n[PASS] placement validated" if ok
           else "\n[FAIL] a measured vowel landed on the wrong target")

@@ -12,7 +12,7 @@
 import type { FaceLandmarker } from "@mediapipe/tasks-vision";
 import { Recorder } from "../audio";
 import { initLandmarker, startCamera, stopStream, sampleFrame } from "../face";
-import { place, TRAPEZOID } from "../vowelspace";
+import { place, TRAPEZOID, axisLabels } from "../vowelspace";
 import { TuneSocket, type Tick, type Ready } from "./socket";
 import type { Screen } from "./main";
 
@@ -87,11 +87,13 @@ export const renderTuner: Screen = (host, ctx) => {
 
   // --- the chart, drawn once ------------------------------------------------
   const svg = svgEl("svg", {
-    class: "chart", viewBox: "-40 -30 1000 740",
+    class: "chart", viewBox: "-70 -92 1090 812",
     role: "img", "aria-label": "your position in your own vowel space",
   });
   svg.appendChild(svgEl("path", { d: TRAPEZOID, fill: "none",
                                   stroke: "var(--rule)", "stroke-width": 1 }));
+  // Appended before the specks so a moving dot is never painted under a label.
+  for (const node of axisLabels(16)) svg.appendChild(node);
   const specks: SVGCircleElement[] = [];
   for (let i = 0; i < TRAIL; i++) {
     const c = svgEl("circle", { class: "tuner-speck", r: 5, cx: -999, cy: -999 });
