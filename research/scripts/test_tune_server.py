@@ -92,10 +92,10 @@ def check_rest(client: TestClient) -> bool:
     r = client.get("/api/calibration", params={"speaker": SPEAKER})
     body = r.json()
     good = (r.status_code == 200 and body["calibrated"] is True
-            and body["row"] == "male" and len(body["targets"]) == 9
+            and body["row"] == "male" and len(body["targets"]) == 10
             and body["targets"]["i"]["frontness"] > body["targets"]["u"]["frontness"])
     ok &= good
-    print(f"  {'reports calibrated, 9 oriented targets':48s} "
+    print(f"  {'reports calibrated, 10 oriented targets':48s} "
           f"{'OK' if good else r.text}")
     return ok
 
@@ -151,9 +151,9 @@ def check_socket(client: TestClient) -> bool:
         sock.send_json({"type": "hello", "sampleRate": SR})
         ready = sock.receive_json()
         good = (ready["type"] == "ready" and ready["row"] == "male"
-                and len(ready["targets"]) == 9 and ready["windowS"] == 0.4)
+                and len(ready["targets"]) == 10 and ready["windowS"] == 0.4)
         ok &= good
-        print(f"  {'ready carries the row and nine targets':48s} "
+        print(f"  {'ready carries the row and ten targets':48s} "
               f"{'OK' if good else ready}")
 
         ticks = []
@@ -175,6 +175,14 @@ def check_socket(client: TestClient) -> bool:
             ("trail filled to 8", last["spread"]["n"] == 8),
             ("lip metrics folded in", last["lip"]["metrics"] is not None),
             ("rounding present", last["lip"]["rounding"] is not None),
+            ("raw window position present",
+             last["raw"] is not None
+             and set(last["raw"]) == {"height", "frontness"}),
+            # The aura is a median over the trail, so on a held vowel the raw
+            # window sits near it without being identical. Checking both exist
+            # and agree to 0.2 catches a field wired to the wrong source.
+            ("raw agrees with the aura on a held vowel",
+             abs(last["raw"]["frontness"] - last["position"]["frontness"]) < 0.2),
         ]:
             ok &= bool(good)
             print(f"  {name:48s} {'OK' if good else '<-- WRONG'}")
@@ -187,6 +195,14 @@ def check_socket(client: TestClient) -> bool:
         good = quiet["voiced"] is False and "silent" in quiet["flags"]
         ok &= good
         print(f"  {'silence reports unvoiced and flagged':48s} "
+              f"{'OK' if good else quiet}")
+
+        # A rejected window must not offer a position to plot. Estimate.height
+        # is None whenever the estimate was discarded, so the browser cannot
+        # draw a measurement the analysis refused to assert.
+        good = quiet["raw"] is None
+        ok &= good
+        print(f"  {'silence asserts no raw position':48s} "
               f"{'OK' if good else quiet}")
 
         # Eight hops of silence clears the trail entirely.

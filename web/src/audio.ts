@@ -4,6 +4,8 @@
 // read and which lossily mangles exactly the spectral detail formant analysis
 // depends on. An AudioWorklet gives raw Float32 PCM instead.
 
+import { WindowSlicer } from "./slicer";
+
 export interface Capture { wav: Blob; peak: number; sampleRate: number; seconds: number }
 
 const WORKLET = `
@@ -25,6 +27,8 @@ export class Recorder {
   private blocks: Float32Array[] = [];
   private analyser: AnalyserNode | null = null;
   private collecting = false;
+  private slicer: WindowSlicer | null = null;
+  private streamTo: ((tMs: number, pcm: Float32Array) => void) | null = null;
 
   /** Opens the mic and keeps it open so takes start instantly. */
   async open(preferredRate = 16000): Promise<void> {
@@ -47,7 +51,9 @@ export class Recorder {
     this.src = this.ctx.createMediaStreamSource(this.stream);
     this.node = new AudioWorkletNode(this.ctx, "rec");
     this.node.port.onmessage = (e) => {
-      if (this.collecting) this.blocks.push(e.data as Float32Array);
+      const block = e.data as Float32Array;
+      if (this.collecting) this.blocks.push(block);
+      if (this.streamTo && this.slicer) this.slicer.push(block, this.streamTo);
     };
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 1024;
@@ -75,6 +81,37 @@ export class Recorder {
 
   start(): void { this.blocks = []; this.collecting = true; }
 
+  /** Streams fixed windows for the live tuner.
+   *
+   * WINDOW_S of audio every HOP_S, so successive windows overlap - the server
+   * medians them into the aura, and a gap would make the trail stutter.
+   *
+   * `startMs` is the page clock reading that corresponds to the first sample,
+   * passed in rather than read here so the caller's face frames and audio
+   * frames share one baseline. The timestamp handed to onWindow is the
+   * window's START, and it is derived from a sample count rather than from
+   * the wall clock: a clock read per window would drift against the audio and
+   * eventually go non-monotonic, which the server rejects.
+   */
+  /** Streams fixed windows for the live tuner.
+   *
+   * WINDOW_S of audio every HOP_S, so successive windows overlap - the server
+   * medians them into the aura, and a gap would make the trail stutter.
+   *
+   * `startMs` is the page clock reading that corresponds to the first sample,
+   * passed in rather than read here so the caller's face frames and audio
+   * frames share one baseline. The slicer owns the clock; see slicer.ts for
+   * why that is a separate, testable module.
+   */
+  streamWindows(onWindow: (tMs: number, pcm: Float32Array) => void,
+                startMs: number): () => void {
+    const sr = this.sampleRate;
+    this.slicer = new WindowSlicer(Math.round(0.400 * sr),
+                                   Math.round(0.125 * sr), sr, startMs);
+    this.streamTo = onWindow;
+    return () => { this.streamTo = null; this.slicer = null; };
+  }
+
   stop(): Capture {
     this.collecting = false;
     const sr = this.sampleRate;
@@ -90,6 +127,8 @@ export class Recorder {
 
   async close(): Promise<void> {
     this.collecting = false;
+    this.streamTo = null;
+    this.slicer = null;
     this.node?.disconnect();
     this.src?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());

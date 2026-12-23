@@ -37,7 +37,7 @@ Reason: `ipachart.ts` already contains `TRAPEZOID`, `frontX()` and `BACK_X`. Lea
 | `web/package.json` | modify | Add the `check` script. |
 | `research/scripts/tune.py` | modify | Put the raw window position in the tick. |
 | `research/scripts/test_tune_server.py` | modify | Assert the new field. |
-| `web/src/audio.ts` | modify | `Recorder.stream()`. |
+| `web/src/audio.ts` | modify | `Recorder.streamWindows()`. |
 | `web/src/learn/socket.ts` | create | The `/ws/tune` client. Protocol only, no DOM. |
 | `web/src/learn/tuner.ts` | create | The screen. Owns camera and microphone. |
 | `web/src/learn/main.ts` | modify | Route calibrated speakers to the tuner. |
@@ -362,7 +362,7 @@ Report the test output. **Do not commit.**
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces: `Recorder.stream(onWindow: (tMs: number, pcm: Float32Array) => void, startMs: number): () => void`
+- Produces: `Recorder.streamWindows(onWindow: (tMs: number, pcm: Float32Array) => void, startMs: number): () => void`
 
 - [ ] **Step 1: Add the streaming fields**
 
@@ -413,8 +413,8 @@ Add these methods to `Recorder`:
    * the wall clock: a clock read per window would drift against the audio and
    * eventually go non-monotonic, which the server rejects.
    */
-  stream(onWindow: (tMs: number, pcm: Float32Array) => void,
-         startMs: number): () => void {
+  streamWindows(onWindow: (tMs: number, pcm: Float32Array) => void,
+                startMs: number): () => void {
     const sr = this.sampleRate;
     this.windowSamples = Math.round(0.400 * sr);
     this.hopSamples = Math.round(0.125 * sr);
@@ -498,7 +498,7 @@ Report the build result and the recorder confirmation. **Do not commit.**
 - Create: `web/src/learn/socket.ts`
 
 **Interfaces:**
-- Consumes: `Recorder.stream()` from Task 3; the `raw` field from Task 2.
+- Consumes: `Recorder.streamWindows()` from Task 3; the `raw` field from Task 2.
 - Produces:
   - `interface Tick` — the fields listed below
   - `interface Ready { row: string; targets: Record<string, {height: number; frontness: number}>; requiredIndices: number[]; windowS: number; hopS: number }`
@@ -707,7 +707,7 @@ Report the replay output verbatim, including which vowel it named. **Do not comm
 - Modify: `web/src/style.css`
 
 **Interfaces:**
-- Consumes: `place()` from Task 1, `Recorder.stream()` from Task 3, `TuneSocket`/`Tick`/`Ready` from Task 4, and `Screen`/`LearnContext` from `web/src/learn/main.ts`.
+- Consumes: `place()` from Task 1, `Recorder.streamWindows()` from Task 3, `TuneSocket`/`Tick`/`Ready` from Task 4, and `Screen`/`LearnContext` from `web/src/learn/main.ts`.
 - Produces: `renderTuner: Screen`
 
 - [ ] **Step 1: Add the styles**
@@ -972,7 +972,7 @@ export const renderTuner: Screen = (host, ctx) => {
       $("reconnect").hidden = false;
     };
 
-    stopStreaming = rec.stream((tMs, pcm) => sock.sendAudio(tMs, pcm), now());
+    stopStreaming = rec.streamWindows((tMs, pcm) => sock.sendAudio(tMs, pcm), now());
 
     try {
       landmarker = await initLandmarker();
@@ -1009,7 +1009,7 @@ export const renderTuner: Screen = (host, ctx) => {
     sock.open(ctx.speaker, rec.sampleRate).then(() => {
       if (dead) return;
       ctx.setStatus(`${ctx.speaker} · listening`, "ok");
-      stopStreaming = rec.stream((tMs, pcm) => sock.sendAudio(tMs, pcm), now());
+      stopStreaming = rec.streamWindows((tMs, pcm) => sock.sendAudio(tMs, pcm), now());
     }).catch((err: Error) => {
       ctx.setStatus("tuner unavailable", "bad");
       $("gloss").textContent = err.message;

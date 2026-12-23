@@ -33,9 +33,17 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-# The nine vowels under study. /a/ is deliberately not among them - it is a
-# calibration corner only, needed to anchor the open end of the F1 range.
+# The nine vowels under study. /a/ is not among them: the premise is the three
+# front-rounded contrasts, and /a/ has no rounded counterpart to confuse.
 NINE = ("i", "y", "u", "e", "ø", "o", "ɛ", "œ", "ɔ")
+
+# Every French oral vowel the reference table carries, which is the nine plus
+# /a/. Charts and placement use this rather than NINE: /a/ is where a learner
+# lands when they open too far, so leaving it out does not stop them going
+# there - it only means the instrument has to name that position something
+# else, and every other name for it is wrong. (Modern standard French has
+# merged /ɑ/ into /a/, so ten is the complete oral set, not an abridgement.)
+VOWELS = NINE + ("a",)
 
 # The three extremes of the vowel space. A speaker says these to calibrate.
 CORNER_VOWELS = ("i", "a", "u")
@@ -153,19 +161,21 @@ def pick_reference(corners: Corners) -> str:
 
 
 def targets_for(row: str) -> dict[str, tuple[float, float]]:
-    """Normalised target positions for the nine study vowels.
+    """Normalised target positions for all ten French oral vowels.
 
-    /a/ is normalised alongside them but dropped from the result: it anchors the
-    open end of the F1 range and is not something this tool coaches.
+    Includes /a/. It is a calibration corner, so its height is 1.0 by
+    construction - but it is also a real place a learner's tongue goes, and
+    nearest() reads this table, so omitting it would force an over-open /ɛ/ to
+    be reported as /ɛ/ or /ɔ/ rather than as the open vowel it is.
     """
     if row not in REFERENCE:
         raise ValueError(f"unknown reference row {row!r}")
     full = normalise_table(REFERENCE[row])
-    return {v: full[v] for v in NINE}
+    return {v: full[v] for v in VOWELS}
 
 
 def nearest_at(height: float, frontness: float, row: str) -> tuple[str, float]:
-    """Which of the nine a point *already in normalised space* is closest to.
+    """Which vowel a point *already in normalised space* is closest to.
 
     Split out because the live channel names its vowel from the aura centre -
     a median of several estimates - rather than from one window's formants,
@@ -180,7 +190,7 @@ def nearest_at(height: float, frontness: float, row: str) -> tuple[str, float]:
 
 def nearest(f1: float, f2: float, corners: Corners, row: str
             ) -> tuple[str, float]:
-    """Which of the nine this measurement is closest to, and how far off.
+    """Which vowel this measurement is closest to, and how far off.
 
     Euclidean in normalised space, both axes weighted equally - after
     normalisation height and frontness are each 0..1 fractions of the speaker's

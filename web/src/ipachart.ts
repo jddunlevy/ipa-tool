@@ -1,35 +1,28 @@
 // The IPA vowel quadrilateral, shaded by classifier confidence.
 //
-// The trapezoid is not drawn by eye. Its path is the one from Wikimedia
-// Commons' Blank_vowel_trapezoid.svg, kept verbatim so every vowel sits at its
-// true cardinal position:
-//
-//   M100,50 H900 V650 H500 z   M500,50 700,650   M233.333,250 H900   M366.667,450 H900
-//
-// Back edge vertical at x=900; front edge slanting inward as the jaw opens;
-// four height levels evenly spaced in y. The two interior horizontals begin at
-// x=233.333 and x=366.667, which is exactly where the front-edge formula lands
-// at y=250 and y=450 — so the cell positions below and the drawn chart cannot
-// drift apart.
+// The trapezoid's geometry lives in vowelspace.ts, shared with the learner's
+// tuner so there is one definition rather than two that can drift.
 //
 // Why this and not a 3x3 grid: the geometry teaches the contrast. /y/ sits
 // directly above /ø/ and beside /i/, so a learner reading the chart sees that
 // the repair for /u/ -> /y/ is tongue position, not lip shape.
 
-const TRAPEZOID =
-  "M100,50H900V650H500zM500,50 700,650M233.333,250H900M366.667,450H900";
+import { TRAPEZOID, BACK_X, frontX } from "./vowelspace";
 
 const LEVEL = { close: 50, "close-mid": 250, "open-mid": 450, open: 650 };
-const frontX = (y: number) => 100 + (400 / 600) * (y - 50);
-const BACK_X = 900;
 
-// Column within a level: front unrounded, front rounded, back rounded. Our nine
-// vowels use three of the four levels; nothing in this study is open.
+// Column within a level: front unrounded, front rounded, back rounded. All ten
+// French oral vowels, so every drawn level has a cell under its row head.
+//
+// /a/ is placed by phonological category - open, front, unrounded - not by its
+// measured frontness, which normalises to 0.375 and would sit it mid-box. This
+// chart is a schematic of the system; the tuner's chart is the measured one.
 type Col = "fu" | "fr" | "br";
 const PLACE: Record<string, [keyof typeof LEVEL, Col]> = {
   i: ["close", "fu"], y: ["close", "fr"], u: ["close", "br"],
   e: ["close-mid", "fu"], "ø": ["close-mid", "fr"], o: ["close-mid", "br"],
   "ɛ": ["open-mid", "fu"], "œ": ["open-mid", "fr"], "ɔ": ["open-mid", "br"],
+  a: ["open", "fu"],
 };
 
 const CELL = 52;
@@ -67,7 +60,7 @@ export function ipaChart(host: HTMLElement, data: IpaChartData) {
   const second = ranked[1];
 
   const svg = el("svg", {
-    class: "chart", viewBox: "-70 -92 1090 800",
+    class: "chart", viewBox: "-70 -92 1090 812",
     role: "img", "aria-label": "IPA vowel chart shaded by classifier confidence",
   });
 
@@ -96,20 +89,29 @@ export function ipaChart(host: HTMLElement, data: IpaChartData) {
     const y = LEVEL[row];
     const base = col === "br" ? BACK_X : frontX(y);
     const cx = base + (col === "fu" ? -OFFSET : OFFSET);
+    // Absent from probs is not the same as scored zero. The classifier is
+    // trained on the nine, so /a/ has no posterior at all - drawing it as
+    // 0.00 would claim the model weighed it and rejected it. A dashed cell
+    // with no number says "position in the system, not a class" instead.
+    const scored = ipa in probs;
     const p = probs[ipa] ?? 0;
     const isTop = top?.[0] === ipa;
     const isTruth = data.truth === ipa;
 
     const cell = el("rect", {
       x: cx - CELL / 2, y: y - CELL / 2, width: CELL, height: CELL,
-      fill: heat(p),
+      fill: scored ? heat(p) : "none",
       stroke: isTop ? "var(--accent)" : p > 0.02 ? "var(--rule-strong)" : "var(--rule)",
       "stroke-width": isTop ? 2.5 : 1,
+      ...(scored ? {} : { "stroke-dasharray": "3 3" }),
     });
     cell.addEventListener("mousemove", (ev) => showTip(
       `<div class="t-title">/${ipa}/</div><dl>` +
-      `<dt>confidence</dt><dd>${(p * 100).toFixed(1)}%</dd>` +
-      `<dt>rank</dt><dd>${ranked.findIndex(([k]) => k === ipa) + 1} of ${ranked.length}</dd>` +
+      (scored
+        ? `<dt>confidence</dt><dd>${(p * 100).toFixed(1)}%</dd>` +
+          `<dt>rank</dt><dd>${ranked.findIndex(([k]) => k === ipa) + 1} of ${ranked.length}</dd>`
+        : "<dt>confidence</dt><dd>not a class</dd>" +
+          "<dt>why</dt><dd>calibration corner</dd>") +
       (isTruth ? "<dt>this is</dt><dd>the recorded vowel</dd>" : "") +
       "</dl>", ev));
     cell.addEventListener("mouseleave", hideTip);
@@ -127,21 +129,25 @@ export function ipaChart(host: HTMLElement, data: IpaChartData) {
 
     const glyph = el("text", {
       x: cx, y, class: "ipa-glyph",
-      fill: p > 0.5 ? "var(--surface)" : "var(--ink)",
+      fill: !scored ? "var(--faint)" : p > 0.5 ? "var(--surface)" : "var(--ink)",
     });
     glyph.textContent = ipa;
     svg.appendChild(glyph);
 
-    const num = el("text", {
-      x: cx, y: y + CELL / 2 + 19, "text-anchor": "middle", class: "ipa-num",
-      fill: p >= 0.05 ? "var(--ink)" : "var(--faint)",
-    });
-    num.textContent = p.toFixed(2).replace(/^0/, "");
-    svg.appendChild(num);
+    if (scored) {
+      const num = el("text", {
+        x: cx, y: y + CELL / 2 + 19, "text-anchor": "middle", class: "ipa-num",
+        fill: p >= 0.05 ? "var(--ink)" : "var(--faint)",
+      });
+      num.textContent = p.toFixed(2).replace(/^0/, "");
+      svg.appendChild(num);
+    }
   }
 
-  // Readout parked in the open region — none of the nine vowels is open, so
-  // this is dead space on every chart rather than space we are borrowing.
+  // Readout parked in the open region, which /a/ shares but does not contest:
+  // /a/ is front, so its cell spans x 438-490 and y 624-676 while this box is
+  // y 463-579. Checked rather than eyeballed, because the two were drawn by
+  // different rules and a collision here would be silent.
   const bx = 470, by = 505;
   svg.appendChild(el("rect", {
     x: bx - 14, y: by - 42, width: 440, height: 116, fill: "var(--surface)",

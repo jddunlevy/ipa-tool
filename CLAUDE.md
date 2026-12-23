@@ -72,6 +72,13 @@ collects. What counts as a usable calibration is `set_calibration`'s business
 alone; the screen shows the server's refusal verbatim rather than forming a
 second opinion.
 
+`/learn` carries the calibration screen and the tuner. The tuner streams
+landmarks and 400 ms PCM windows over `/ws/tune` and renders what comes back;
+the vowel it names comes from acoustics alone, and the lip meters are a second
+channel shown beside it rather than part of the verdict. `?speaker=<name>`
+overrides the remembered speaker, which is also what makes the learner screens
+screenshottable - headless Chrome has no localStorage.
+
 Frontend conventions: vanilla TypeScript, no framework, one file per tab, each
 tab returns a teardown that releases camera and microphone.
 
@@ -191,6 +198,9 @@ These cost real debugging time; do not rediscover them.
   The mount at the bottom of `server/app.py` is a catch-all and routes are
   tried in declaration order, so an endpoint added below it 404s with no
   warning. Add endpoints above the mount.
+- **`lip_wh_ratio` falls as the lips round.** A meter wired straight to it
+  shows rounding as emptiness. The tuner inverts it; anything else reading it
+  must too.
 - **A whisper can pass the voicing gate if its F2 is low.** Praat's pitch
   track finds periodicity in noise whose energy sits low: synthetic whispered
   `/i/` scores 0.00 and `/u/` 0.46, but whispered `/ɔ/` reaches 0.86 and is
@@ -209,6 +219,7 @@ python research\scripts\test_tune_server.py                    # no hardware
 python research\scripts\check_setup.py --frames 60 --no-show   # camera only
 python research\scripts\check_setup.py                         # full, interactive
 cd web; npm run build                                          # also typechecks
+cd web; npm run check                                          # vowel space geometry
 chrome --headless=new --window-size=1500,1180 --screenshot=out.png http://127.0.0.1:8420/learn
 ```
 
