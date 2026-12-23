@@ -16,17 +16,26 @@ teaching them to under-articulate.
 Both the male and female rows are stored exactly as published, including a known
 inconsistency in /ɛ/ (see test_targets.py). A reference table quietly "corrected"
 by whoever typed it in is worse than one with a documented flaw; a speaker is
-matched to one row at runtime, so the rows never mix.
+matched to one row at runtime, so the rows never mix. The female /ɛ/ row is now
+known to be the wrong one - `CORRECTIONS` carries the fix and `reference_table`
+is what applies it, leaving `REFERENCE` itself untouched; see the comment above
+`CORRECTIONS` for the measurement that settled which row was wrong.
 
-What `corners_of` plus `normalise` implement is Gerstman (1968) range
-normalisation, restricted to the three corner vowels - a published technique,
-not an invention. Its known limitation: range normalisation assumes the
-mapping from one speaker's Hz to another's is linear, where the literature
-generally finds Lobanov z-scoring or Nearey log-mean preserves vowel identity
-better. It is still the right choice here: a 0..1 range maps directly onto the
-trapezoid the UI has to draw, and `check_cross_row` gives empirical support -
-every vowel but /ɛ/ agrees to within 0.143 in height and 0.077 in frontness
-across two very different published voices.
+What `normalise_table` implements is Gerstman (1968) range normalisation,
+restricted to the three corner vowels - a published technique, not an
+invention: a row's F1 and F2 each scaled as two independent ranges, which is
+what defines the canonical space every target in this module is expressed in.
+`normalise` is not that technique but a three-point affine map onto the space
+it establishes - a generalisation of two independent ranges rather than the
+same scaling, needed because a speaker's measured triangle has a shape of its
+own that a row's own corners do not need to account for. Its known
+limitation: the affine map assumes the mapping from one speaker's Hz to
+another's is linear, where the literature generally finds Lobanov z-scoring or
+Nearey log-mean preserves vowel identity better. It is still the right choice
+here: a 0..1 range maps directly onto the trapezoid the UI has to draw, and
+`check_cross_row` gives empirical support - every vowel but /ɛ/ agrees to
+within 0.143 in height and 0.077 in frontness across two very different
+published voices.
 """
 
 from __future__ import annotations
@@ -85,23 +94,64 @@ REFERENCE: dict[str, dict[str, tuple[float, float]]] = {
     },
 }
 
+# Corrections applied on top of REFERENCE, which stays byte-for-byte as
+# published. Kept separate so both numbers are readable side by side: a
+# reference table quietly rewritten by whoever typed it in is worse than one
+# with a documented flaw, and test_targets.check_published_values_intact
+# fails if a correction is ever folded into the table.
+#
+# female /ɛ/: Calliope's F1 of 650 Hz places it 0.153 OUTSIDE its own
+# speaker's i->a triangle - no speaker normalised into this row can reach it.
+# The male row's /ɛ/ sits inside its own triangle. The row's male:female F1
+# ratio is 1.44 here against 1.10-1.15 for every other vowel; 520 restores
+# that ratio and brings /ɛ/ inside the triangle it was measured in. This
+# settles the question CLAUDE.md left open about which of the two rows is
+# the wrong one.
+CORRECTIONS: dict[tuple[str, str], tuple[float, float]] = {
+    ("female", "ɛ"): (520.0, 2000.0),
+}
+
+
+def reference_table(row: str) -> dict[str, tuple[float, float]]:
+    """A published row with its corrections applied.
+
+    Every consumer of reference values goes through here. REFERENCE itself is
+    the citation and must not be read directly for placement.
+    """
+    if row not in REFERENCE:
+        raise ValueError(f"unknown reference row {row!r}")
+    table = dict(REFERENCE[row])
+    for (r, vowel), value in CORRECTIONS.items():
+        if r == row:
+            table[vowel] = value
+    return table
+
 
 class Corners(NamedTuple):
-    """The box a speaker's vowel space sits in, from their /i a u/.
+    """The box a speaker's vowel space sits in, and the three points it came from.
 
-    Normalising into this box is what makes a deep voice and a high voice
-    comparable: the same vowel can differ by hundreds of Hz between speakers
-    while sitting at the same relative position in each of their spaces.
+    The box is what pick_reference scores and what speakers.py validates. The
+    three points are what normalise() maps through: pinning only the box
+    leaves /a/'s frontness unconstrained, because /i/ and /u/ are both close
+    vowels and nothing else fixes the open end of the F2 axis.
     """
 
     f1_lo: float
     f1_hi: float
     f2_lo: float
     f2_hi: float
+    i: tuple[float, float]
+    a: tuple[float, float]
+    u: tuple[float, float]
+
+    @property
+    def box(self) -> tuple[float, float, float, float]:
+        """The four scalars alone, for scoring and validation."""
+        return (self.f1_lo, self.f1_hi, self.f2_lo, self.f2_hi)
 
 
 def corners_of(table: dict[str, tuple[float, float]]) -> Corners:
-    """Extract the normalisation box from a {vowel: (F1, F2)} mapping.
+    """Extract the normalisation box, and the three points, from a {vowel: (F1, F2)}.
 
     f1_lo takes the *lower* of /i/ and /u/ rather than averaging them: both are
     close vowels, and the closest one defines where the close end of this
@@ -111,32 +161,80 @@ def corners_of(table: dict[str, tuple[float, float]]) -> Corners:
     if missing:
         raise ValueError(f"missing corner vowels: {missing}")
     i, a, u = (table[v] for v in CORNER_VOWELS)
-    return Corners(f1_lo=min(i[0], u[0]), f1_hi=a[0], f2_lo=u[1], f2_hi=i[1])
+    return Corners(f1_lo=min(i[0], u[0]), f1_hi=a[0], f2_lo=u[1], f2_hi=i[1],
+                   i=i, a=a, u=u)
 
 
-def normalise(f1: float, f2: float, corners: Corners) -> tuple[float, float]:
+# Below this, the three calibration points are treated as collinear and the
+# map is not invertible. Hz, squared - a real triangle's determinant runs in
+# the hundreds of thousands.
+_DEGENERATE_DET = 1e-6
+
+
+def _barycentric(p: tuple[float, float],
+                 tri: tuple[tuple[float, float], ...]) -> tuple[float, float, float]:
+    """Weights expressing p as a combination of the triangle's three vertices.
+
+    Closed form rather than a linear solve so targets.py keeps importing only
+    the standard library - it is the one module both the CLI scripts and the
+    server depend on.
+    """
+    (x1, y1), (x2, y2), (x3, y3) = tri
+    det = (y2 - y3) * (x1 - x3) + (x3 - x2) * (y1 - y3)
+    if abs(det) < _DEGENERATE_DET:
+        raise ValueError(f"degenerate vowel space: {tri}")
+    w1 = ((y2 - y3) * (p[0] - x3) + (x3 - x2) * (p[1] - y3)) / det
+    w2 = ((y3 - y1) * (p[0] - x3) + (x1 - x3) * (p[1] - y3)) / det
+    return w1, w2, 1.0 - w1 - w2
+
+
+def _corner_targets(row: str) -> tuple[tuple[float, float], ...]:
+    """Where /i/, /a/ and /u/ sit in the row's own normalised space."""
+    full = normalise_table(reference_table(row))
+    return tuple(full[v] for v in CORNER_VOWELS)
+
+
+def normalise(f1: float, f2: float, corners: Corners, row: str
+              ) -> tuple[float, float]:
     """One measured point -> (height, frontness), each roughly 0..1.
 
     height    0 = as close as this speaker gets, 1 = as open as /a/
     frontness 0 = as back as /u/,                1 = as front as /i/
 
+    The unique affine map taking this speaker's /i a u/ onto the row's /i a u/.
+    An affine map is determined by three points, so on a row's own table this
+    is identical to scaling F1 and F2 as two independent ranges - but for a
+    speaker whose triangle is a different SHAPE it also pins /a/'s frontness,
+    which two independent ranges leave free.
+
     Deliberately not clamped. A value outside 0..1 means the speaker went past
-    their own calibrated corner, which is real information - clamping would hide
-    a mis-set Praat ceiling or a bad calibration behind a plausible number.
+    their own calibrated corner, which is real information - clamping would
+    hide a mis-set Praat ceiling or a bad calibration behind a plausible number.
     """
-    f1_span = corners.f1_hi - corners.f1_lo
-    f2_span = corners.f2_hi - corners.f2_lo
-    if f1_span <= 0 or f2_span <= 0:
-        raise ValueError(f"degenerate vowel space: {corners}")
-    return ((f1 - corners.f1_lo) / f1_span,
-            (f2 - corners.f2_lo) / f2_span)
+    if corners.f1_hi - corners.f1_lo <= 0 or corners.f2_hi - corners.f2_lo <= 0:
+        raise ValueError(f"degenerate vowel space: {corners.box}")
+    weights = _barycentric((f1, f2), (corners.i, corners.a, corners.u))
+    dst = _corner_targets(row)
+    return (sum(w * p[0] for w, p in zip(weights, dst)),
+            sum(w * p[1] for w, p in zip(weights, dst)))
 
 
 def normalise_table(table: dict[str, tuple[float, float]]
                     ) -> dict[str, tuple[float, float]]:
-    """Normalise a whole table by its own corners."""
+    """Normalise a whole table by its own corners, by two independent ranges.
+
+    This defines the canonical space: a row's targets are its own table put
+    through here, and normalise() is the affine map from a speaker's triangle
+    onto the /i a u/ this produces. Not interchangeable with normalise() -
+    that one maps BETWEEN spaces, this one establishes one.
+    """
     corners = corners_of(table)
-    return {v: normalise(f1, f2, corners) for v, (f1, f2) in table.items()}
+    f1_span = corners.f1_hi - corners.f1_lo
+    f2_span = corners.f2_hi - corners.f2_lo
+    if f1_span <= 0 or f2_span <= 0:
+        raise ValueError(f"degenerate vowel space: {corners.box}")
+    return {v: ((f1 - corners.f1_lo) / f1_span, (f2 - corners.f2_lo) / f2_span)
+            for v, (f1, f2) in table.items()}
 
 
 def pick_reference(corners: Corners) -> str:
@@ -152,9 +250,10 @@ def pick_reference(corners: Corners) -> str:
     discrimination at all and dilutes the mean.
     """
     best, best_err = "male", float("inf")
-    for row, table in REFERENCE.items():
-        ref = corners_of(table)
-        err = sum(abs(a - b) / ((a + b) / 2) for a, b in zip(corners, ref)) / len(ref)
+    for row in REFERENCE:
+        ref = corners_of(reference_table(row))
+        err = sum(abs(a - b) / ((a + b) / 2)
+                  for a, b in zip(corners.box, ref.box)) / len(ref.box)
         if err < best_err:
             best, best_err = row, err
     return best
@@ -170,7 +269,7 @@ def targets_for(row: str) -> dict[str, tuple[float, float]]:
     """
     if row not in REFERENCE:
         raise ValueError(f"unknown reference row {row!r}")
-    full = normalise_table(REFERENCE[row])
+    full = normalise_table(reference_table(row))
     return {v: full[v] for v in VOWELS}
 
 
@@ -196,4 +295,4 @@ def nearest(f1: float, f2: float, corners: Corners, row: str
     normalisation height and frontness are each 0..1 fractions of the speaker's
     own range, so they are already commensurate.
     """
-    return nearest_at(*normalise(f1, f2, corners), row)
+    return nearest_at(*normalise(f1, f2, corners, row), row)

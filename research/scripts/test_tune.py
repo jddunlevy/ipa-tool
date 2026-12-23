@@ -75,7 +75,7 @@ def check_gate() -> bool:
     print(f"{'signal':20s} {'voiced':>7s} {'F1':>7s} {'F2':>7s} "
           f"{'placed':>7s}  flags")
     for name, audio, want_voiced in cases:
-        e = estimate(audio, SR, 0, corners, CEILING)
+        e = estimate(audio, SR, 0, corners, CEILING, "male")
         placed = e.height is not None and e.frontness is not None
         good = e.voiced == want_voiced and placed == want_voiced
         ok &= good
@@ -99,7 +99,7 @@ def check_placement() -> bool:
     ok = True
     print(f"\n{'vowel':7s} {'height':>8s} {'frontness':>10s}  expected")
     for v, height_word, front_word in cases:
-        e = estimate(vowel(v), SR, 0, corners, CEILING)
+        e = estimate(vowel(v), SR, 0, corners, CEILING, "male")
         if e.height is None or e.frontness is None:
             print(f"{v:7s} {'-':>8s} {'-':>10s}  REJECTED")
             ok = False
@@ -143,7 +143,7 @@ def check_guard() -> bool:
 def check_short_window() -> bool:
     """Too little audio is refused rather than fitted."""
     corners = male_corners()
-    e = estimate(vowel("i", dur=0.05), SR, 0, corners, CEILING)
+    e = estimate(vowel("i", dur=0.05), SR, 0, corners, CEILING, "male")
     ok = not e.voiced and e.flags == ("short-window",) and e.height is None
     print(f"\n50 ms window -> voiced {e.voiced}, flags {e.flags} "
           f"{'OK' if ok else '<-- WRONG'}")

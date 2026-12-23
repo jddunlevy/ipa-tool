@@ -111,7 +111,7 @@ def plausibility(f1: float | None, f2: float | None, f3: float | None,
 
 
 def estimate(samples: np.ndarray, sr: int, t_ms: int, corners: Corners,
-             max_formant: float) -> Estimate:
+             max_formant: float, row: str) -> Estimate:
     """Analyse one window into a placed, or deliberately unplaced, estimate.
 
     Two independent gates, because they fail on different things: the pitch
@@ -134,7 +134,7 @@ def estimate(samples: np.ndarray, sr: int, t_ms: int, corners: Corners,
 
     height = frontness = None
     if voiced and f1 is not None and f2 is not None:
-        height, frontness = normalise(f1, f2, corners)
+        height, frontness = normalise(f1, f2, corners, row)
 
     return Estimate(t_ms, voiced, _num(v["f0"]), f1, f2, f3,
                     height, frontness, flags)
@@ -287,7 +287,7 @@ class TuneSession:
         self.last_audio_ms = t_ms
 
         est = estimate(samples, self.sample_rate, t_ms, self.corners,
-                       self.max_formant)
+                       self.max_formant, self.row)
         self._trail.append(est)
         a = aura(self._trail, t_ms)
 

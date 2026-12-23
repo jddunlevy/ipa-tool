@@ -7,9 +7,7 @@
 // directly above /ø/ and beside /i/, so a learner reading the chart sees that
 // the repair for /u/ -> /y/ is tongue position, not lip shape.
 
-import { TRAPEZOID, BACK_X, frontX } from "./vowelspace";
-
-const LEVEL = { close: 50, "close-mid": 250, "open-mid": 450, open: 650 };
+import { TRAPEZOID, BACK_X, frontX, axisLabels, LEVEL } from "./vowelspace";
 
 // Column within a level: front unrounded, front rounded, back rounded. All ten
 // French oral vowels, so every drawn level has a cell under its row head.
@@ -69,21 +67,7 @@ export function ipaChart(host: HTMLElement, data: IpaChartData) {
     stroke: "var(--rule-strong)", "stroke-width": 2,
   }));
 
-  // Column heads above the box, clear of the top row of cells.
-  for (const [text, x] of [["front", 100], ["central", 500], ["back", 900]] as const) {
-    const t = el("text", { x, y: -46, "text-anchor": "middle", class: "ipa-ax" });
-    t.textContent = text;
-    svg.appendChild(t);
-  }
-  // Row heads track the slanting front edge rather than a fixed gutter.
-  for (const [name, y] of Object.entries(LEVEL)) {
-    const t = el("text", {
-      x: frontX(y) - OFFSET - CELL / 2 - 16, y: y + 6,
-      "text-anchor": "end", class: "ipa-ax",
-    });
-    t.textContent = name;
-    svg.appendChild(t);
-  }
+  for (const node of axisLabels(OFFSET + CELL / 2 + 16)) svg.appendChild(node);
 
   for (const [ipa, [row, col]] of Object.entries(PLACE)) {
     const y = LEVEL[row];

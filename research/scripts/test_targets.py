@@ -15,9 +15,9 @@ from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from targets import (Corners, CORNER_VOWELS, NINE, REFERENCE, SETS, VOWELS, corners_of,
-                     nearest, normalise, normalise_table, pick_reference,
-                     targets_for)
+from targets import (Corners, CORNER_VOWELS, CORRECTIONS, NINE, REFERENCE, SETS, VOWELS,
+                     corners_of, nearest, normalise, normalise_table, pick_reference,
+                     reference_table, targets_for)
 
 
 def check_invariants() -> bool:
@@ -166,14 +166,13 @@ def check_reference_boundary() -> bool:
     a speaker exactly midway classified female every time. Symmetric division
     fixes that; this asserts it stays fixed.
     """
-    midpoint = Corners(*[(a + b) / 2 for a, b in
-                         zip(corners_of(REFERENCE["male"]), corners_of(REFERENCE["female"]))])
     male_ref = corners_of(REFERENCE["male"])
     female_ref = corners_of(REFERENCE["female"])
+    mid = [(a + b) / 2 for a, b in zip(male_ref.box, female_ref.box)]
     male_err = sum(abs(a - b) / ((a + b) / 2)
-                   for a, b in zip(midpoint, male_ref)) / len(male_ref)
+                   for a, b in zip(mid, male_ref.box)) / len(mid)
     female_err = sum(abs(a - b) / ((a + b) / 2)
-                     for a, b in zip(midpoint, female_ref)) / len(female_ref)
+                     for a, b in zip(mid, female_ref.box)) / len(mid)
     good = abs(male_err - female_err) < 0.01
     print(f"\n{'row':8s} {'err at midpoint':>16s}")
     print(f"{'male':8s} {male_err:16.4f}")
@@ -187,13 +186,21 @@ def check_nearest_identity() -> bool:
 
     This is the end-to-end shape of the real lookup with the measurement step
     removed, so a failure here is a transposed axis rather than bad audio.
+
+    Reads reference_table rather than REFERENCE: nearest() is placement, and
+    placement goes through the corrected table, so a corrected vowel's
+    *published* value is no longer the point that identifies as itself - its
+    corrected value is. Checking against REFERENCE here would be the exact
+    "read REFERENCE directly for placement" mistake reference_table exists
+    to prevent.
     """
     ok = True
     print(f"\n{'row':8s} {'vowel':7s} {'identified':12s} {'dist':>7s}  result")
     for row in ("male", "female"):
-        corners = corners_of(REFERENCE[row])
+        tbl = reference_table(row)
+        corners = corners_of(tbl)
         for v in NINE:
-            f1, f2 = REFERENCE[row][v]
+            f1, f2 = tbl[v]
             got, dist = nearest(f1, f2, corners, row)
             good = got == v and dist < 1e-9
             ok &= good
@@ -240,7 +247,9 @@ def check_error_paths() -> bool:
         print("missing corners             OK")
 
     try:
-        normalise(400.0, 1450.0, Corners(f1_lo=300.0, f1_hi=300.0, f2_lo=850.0, f2_hi=2050.0))
+        flat = Corners(f1_lo=300.0, f1_hi=300.0, f2_lo=850.0, f2_hi=2050.0,
+                       i=(300.0, 2050.0), a=(300.0, 1450.0), u=(300.0, 850.0))
+        normalise(400.0, 1450.0, flat, "male")
         print("degenerate span             WRONG: accepted")
         ok = False
     except ValueError:
@@ -318,6 +327,81 @@ def check_calibration_roundtrip() -> bool:
     return ok
 
 
+def check_inside_own_triangle() -> bool:
+    """Every corrected vowel must sit inside its own row's /i a u/ triangle.
+
+    A published value that falls outside the triangle of the speaker it was
+    measured from cannot be reached by any speaker whose space is normalised
+    into that row - which is exactly what made /ɛ/ unreachable on the live
+    tuner. /e/ is the one vowel that legitimately bows outward past the
+    straight i->a chord, so it carries an explicit bound rather than a skip:
+    a skipped vowel would hide a regression.
+    """
+    BULGE_MAX = {"e": 0.10}          # measured: +0.072 female, +0.006 male
+    ok = True
+    print(f"\n{'row':8s} {'vowel':7s} {'frontness':>10s} {'edge':>8s} "
+          f"{'excess':>8s}  result")
+    for row in ("male", "female"):
+        tbl = reference_table(row)
+        corners = corners_of(tbl)
+        (i1, i2), (a1, a2) = tbl["i"], tbl["a"]
+        for v in VOWELS:
+            f1, f2 = tbl[v]
+            _, fr = normalise_table(tbl)[v]
+            edge_f2 = i2 + (f1 - i1) / (a1 - i1) * (a2 - i2)
+            edge_fr = (edge_f2 - corners.f2_lo) / (corners.f2_hi - corners.f2_lo)
+            excess = fr - edge_fr
+            good = excess <= BULGE_MAX.get(v, 0.0) + 1e-9
+            ok &= good
+            print(f"{row:8s} {v:7s} {fr:10.3f} {edge_fr:8.3f} {excess:+8.3f}  "
+                  f"{'OK' if good else 'OUTSIDE THE TRIANGLE'}")
+    return ok
+
+
+def check_published_values_intact() -> bool:
+    """REFERENCE must still say what the source says.
+
+    The whole point of keeping CORRECTIONS separate is that the published
+    number stays readable beside the override. If someone folds the
+    correction into the table, this fails and says why.
+    """
+    ok = True
+    print()
+    for (row, vowel), corrected in CORRECTIONS.items():
+        published = REFERENCE[row][vowel]
+        differs = published != corrected
+        ok &= differs
+        print(f"REFERENCE[{row!r}][{vowel!r}] = {published} "
+              f"(correction {corrected})  "
+              f"{'OK' if differs else 'WRONG: correction folded into the table'}")
+    return ok
+
+
+def check_affine_matches_rectangle_on_own_row() -> bool:
+    """On its own row the new map must reproduce the old one exactly.
+
+    The affine map is a strict generalisation: an affine map is determined by
+    three points, and the old two-range scaling sends a row's own /i a u/ to
+    those same three places. If this ever disagrees, targets have silently
+    moved and every stored calibration means something different.
+    """
+    ok = True
+    print(f"\n{'row':8s} {'vowel':7s} {'affine h/fr':>15s} {'rect h/fr':>15s}  result")
+    for row in ("male", "female"):
+        tbl = reference_table(row)
+        corners = corners_of(tbl)
+        rect = normalise_table(tbl)
+        for v in VOWELS:
+            got = normalise(*tbl[v], corners, row)
+            want = rect[v]
+            good = all(abs(g - w) < 1e-9 for g, w in zip(got, want))
+            ok &= good
+            print(f"{row:8s} {v:7s} {f'{got[0]:.3f}/{got[1]:.3f}':>15s} "
+                  f"{f'{want[0]:.3f}/{want[1]:.3f}':>15s}  "
+                  f"{'OK' if good else 'DIVERGED'}")
+    return ok
+
+
 def main() -> int:
     ok = check_coverage()
     ok &= check_invariants()
@@ -331,6 +415,9 @@ def main() -> int:
     ok &= check_targets_cover_nine()
     ok &= check_error_paths()
     ok &= check_calibration_roundtrip()
+    ok &= check_inside_own_triangle()
+    ok &= check_published_values_intact()
+    ok &= check_affine_matches_rectangle_on_own_row()
     print("\n[PASS] vowel targets validated" if ok else "\n[FAIL] targets violate the premise")
     return 0 if ok else 1
 

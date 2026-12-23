@@ -188,12 +188,17 @@ These cost real debugging time; do not rediscover them.
   it — and the two published rows therefore disagree by 0.32 after
   normalisation on that vowel alone. The same check against the paper's
   measured table agrees to 0.10, so the method is sound and the source is not.
-  **Which row is wrong is not established,** and it matters: if the male `/ɛ/`
-  is the low value, the male row separates `/e/` from `/ɛ/` by only 100 Hz
-  against the female row's 200 Hz, which is the pair this project most needs to
-  tell apart. Both rows are stored as published and `test_targets.py` exempts
-  `/ɛ/` from the cross-row F1 check explicitly — do not "fix" the table, and do
-  not widen the tolerance to make the exemption unnecessary.
+  **Which row is wrong is now established: the female one.** Normalising each
+  row by its own corners and testing every vowel against that row's own
+  `i`→`a` chord puts female `/ɛ/` 0.153 outside the triangle of the speaker it
+  was measured from; male `/ɛ/` sits inside. A value outside its own
+  speaker's triangle is unreachable by anyone normalised into that row, which
+  is what made `/ɛ/` impossible on the live tuner. `targets.CORRECTIONS`
+  overrides it to F1 520, restoring the row's own 1.10-1.15 male:female
+  ratio. **`REFERENCE` still carries 650 exactly as published** and
+  `test_targets.check_published_values_intact` fails if anyone folds the
+  correction into the table - do not do that, and do not drop the correction
+  to make the old cross-row exemption necessary again.
 - **A route declared after `app.mount("/", StaticFiles(...))` never matches.**
   The mount at the bottom of `server/app.py` is a catch-all and routes are
   tried in declaration order, so an endpoint added below it 404s with no
@@ -207,6 +212,22 @@ These cost real debugging time; do not rediscover them.
   accepted. The range guard cannot help — a whisper's formants are the real
   ones — so a whispered open-back vowel gets placed. Lowering
   `VOICED_FRACTION_MIN` would not fix it and would cost the honest rejections.
+- **`normalise()` pins three corners, not two ranges.** Scaling F1 and F2 as
+  independent ranges pins `/i/` and `/u/` - both close vowels - and `/a/`'s
+  height, but leaves `/a/`'s **frontness** free. A real speaker's `/a/` sat at
+  frontness 0.172 against the target's 0.452, a 0.280 drift where neighbouring
+  targets are 0.25 apart: the open end of the chart was displaced by more than
+  a whole vowel. A fronted `/a/` was then misnamed: on that speaker's box
+  against the female row, F1 750 / F2 1700 came back `/ɔ/`. It is the *less*
+  open productions that break — at F1 904, `/a/`'s own calibration value,
+  height alone still wins it whatever F2 does, so a probe fixed at the corner
+  hides the fault entirely. It is now the
+  affine map onto the row's own `/i a u/`, which is the same map on a row's own
+  table and differs only for a speaker whose triangle is a different *shape*.
+  The two published rows cannot exercise that - their `/a/` frontness agrees to
+  0.077 - which is why `check_cross_row` passed throughout. `normalise_table()`
+  is still the two-range scaling and is **not** interchangeable: it establishes
+  the canonical space, `normalise()` maps into it.
 
 ## Verifying changes
 
